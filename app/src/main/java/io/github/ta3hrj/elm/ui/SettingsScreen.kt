@@ -161,7 +161,7 @@ fun SettingsScreen(
     val hiddenGroups = flags.values.filter { it.hidden }.sortedBy { it.name }
     val lockedGroups = flags.values.filter { it.locked }.sortedBy { it.name }
 
-    Column(Modifier.fillMaxSize().screenPadding(48.dp, 28.dp)) {
+    Column(Modifier.fillMaxSize().brandGlow().screenPadding(48.dp, 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tx("Ayarlar", "Settings"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
             // The message takes the room left over, so a long one (e.g. backup paths) never squeezes the title.

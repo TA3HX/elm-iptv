@@ -41,6 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -516,3 +519,42 @@ fun Modifier.wrapDown(listState: androidx.compose.foundation.lazy.LazyListState,
         true
     }
 }
+
+/**
+ * The brand glow behind menu screens: deep navy with a soft blue light at the top right, a darker pool at the
+ * bottom left and the emblem faint in the corner. Only flat drawing (no blur), so it costs nothing on old
+ * Fire TV sticks and stays behind the text without lowering its contrast.
+ */
+@Composable
+fun Modifier.brandGlow(): Modifier {
+    val emblem = painterResource(R.drawable.elm_emblem)
+    return this.then(
+        Modifier.drawBehind {
+            drawRect(GlowBase)
+            drawRect(
+                Brush.radialGradient(
+                    listOf(GlowLight, Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.08f),
+                    radius = size.maxDimension * 0.6f,
+                ),
+            )
+            drawRect(
+                Brush.radialGradient(
+                    listOf(GlowShade, Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(0f, size.height),
+                    radius = size.maxDimension * 0.45f,
+                ),
+            )
+            val intrinsic = emblem.intrinsicSize
+            val width = size.minDimension * 0.7f
+            val height = if (intrinsic.isSpecified && intrinsic.width > 0f) width * intrinsic.height / intrinsic.width else width
+            translate(left = size.width - width * 0.8f, top = size.height - height * 0.8f) {
+                with(emblem) { draw(androidx.compose.ui.geometry.Size(width, height), alpha = 0.05f) }
+            }
+        },
+    )
+}
+
+private val GlowBase = Color(0xFF0E1622)
+private val GlowLight = Color(0xFF1F4F86)
+private val GlowShade = Color(0xFF16324F)
