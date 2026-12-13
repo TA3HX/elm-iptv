@@ -420,7 +420,7 @@ fun GuideScreen(
                 add(DialogOption(tx("Kanal arşivi", "Channel archive"), Icons.Filled.DateRange) { onOpenArchive(target.channel) })
             }
             add(DialogOption(tx("Rehberi eşleştir…", "Match to the guide…"), Icons.Filled.Link) { onOpenEpgMatch(target.channel) })
-            if (programme != null && programme.stop > now2) {
+            if (programme != null && programme.stop > now2 && io.github.ta3hrj.elm.core.StreamUrls.isHttp(target.channel.streamUrl)) {
                 add(DialogOption(tx("Kaydet", "Record"), Icons.Filled.FiberManualRecord) { viewModel.recordProgramme(target.channel, programme) })
                 add(DialogOption(tx("Dizi kaydı (tüm bölümler)", "Record series (all episodes)"), Icons.Filled.Repeat) { viewModel.recordSeries(target.channel, programme) })
             }

@@ -60,7 +60,7 @@ class ReconnectPolicy(private val maxAttempts: Int = 8) {
 
 /** The options VLC gets with each stream. */
 object VlcOptions {
-    fun forMedia(userAgent: String, networkCacheMs: Int, live: Boolean, startMs: Long = 0, hardwareDecoding: Boolean = true): Array<String> {
+    fun forMedia(userAgent: String, networkCacheMs: Int, live: Boolean, startMs: Long = 0, hardwareDecoding: Boolean = true, url: String = ""): Array<String> {
         val options = ArrayList<String>()
         options += ":http-user-agent=$userAgent"
         options += ":network-caching=${networkCacheMs.coerceIn(300, 60_000)}"
@@ -68,6 +68,8 @@ object VlcOptions {
         if (live) options += ":http-reconnect"
         if (startMs > 0) options += ":start-time=${startMs / 1000}"
         options += ":avcodec-hw=${if (hardwareDecoding) "any" else "none"}"
+        // IP cameras: picture and sound over the RTSP connection; RTP over UDP rarely gets through routers.
+        if (io.github.ta3hrj.elm.core.StreamUrls.isRtsp(url)) options += ":rtsp-tcp"
         return options.toTypedArray()
     }
 }

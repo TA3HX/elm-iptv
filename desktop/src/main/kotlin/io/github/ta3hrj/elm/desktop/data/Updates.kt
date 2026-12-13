@@ -33,7 +33,7 @@ class Updates(
 
     companion object {
         /** Where the Windows and Linux packages are published. */
-        const val RELEASES_URL = "https://github.com/TA3HRJ/elm-iptv/releases/latest"
+        const val RELEASES_URL = "https://github.com/TA3HX/elm-iptv/releases/latest"
 
         /** Checked by itself at most this often (the Settings button checks at once). */
         const val CHECK_EVERY_MS = 20L * 60 * 60 * 1000

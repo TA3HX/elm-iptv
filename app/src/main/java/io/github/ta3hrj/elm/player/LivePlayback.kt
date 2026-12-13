@@ -6,11 +6,13 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import io.github.ta3hrj.elm.data.AppSettings
@@ -113,8 +115,24 @@ internal fun liveMediaSource(http: OkHttpClient, userAgent: String, url: String)
         .apply { if (isHlsUrl(url)) setMimeType(MimeTypes.APPLICATION_M3U8) }
         .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(4_000).build())
         .build()
-    return DefaultMediaSourceFactory(OkHttpDataSource.Factory(http).setUserAgent(userAgent)).createMediaSource(item)
+    return mediaSourceFor(OkHttpDataSource.Factory(http).setUserAgent(userAgent), item)
 }
+
+/**
+ * RTSP (IP cameras) gets its own source, with the picture and sound over the TCP connection: plain RTP over
+ * UDP rarely gets through Wi-Fi routers. A login in the address (`rtsp://user:pass@host/...`) is used as is.
+ */
+@UnstableApi
+internal fun mediaSourceFor(dataSource: DataSource.Factory, item: MediaItem): MediaSource {
+    val url = item.localConfiguration?.uri?.toString().orEmpty()
+    return if (io.github.ta3hrj.elm.core.StreamUrls.isRtsp(url)) {
+        RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(RTSP_TIMEOUT_MS).createMediaSource(item)
+    } else {
+        DefaultMediaSourceFactory(dataSource).createMediaSource(item)
+    }
+}
+
+private const val RTSP_TIMEOUT_MS = 10_000L
 
 /**
  * One thing handed from the screen that has it to the one that starts next, by id: the preview's playing

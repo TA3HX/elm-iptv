@@ -209,7 +209,8 @@ class Storage(val dir: File) {
         runCatching {
             val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(java.util.Date(now))
             val old = if (errorLog.isFile) errorLog.readText() else ""
-            val next = (old + "---- $stamp\n" + text.trimEnd() + "\n").takeLast(ERROR_LOG_MAX)
+            // Logins never reach the file: people send it on with problem reports.
+            val next = (old + "---- $stamp\n" + io.github.ta3hrj.elm.core.Redact.text(text.trimEnd()) + "\n").takeLast(ERROR_LOG_MAX)
             writeAtomically(errorLog, next.toByteArray())
         }
     }

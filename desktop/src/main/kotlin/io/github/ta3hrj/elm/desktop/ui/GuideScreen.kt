@@ -189,6 +189,7 @@ fun ProgrammeActions(state: AppState, channel: Channel, p: EpgProgramme, now: Lo
         TextButton(onClick = { state.toggleReminder(channel, p) }) { Text(if (reminded) tx("⏰ Hatırlatmayı kaldır", "⏰ Remove reminder") else tx("⏰ Hatırlat", "⏰ Remind me")) }
     }
     val recording = state.recordingOf(channel, p)
+    if (recording == null && !state.canRecord(channel)) return
     TextButton(onClick = { if (recording != null) state.stopRecording(recording) else state.recordProgramme(channel, p) }) {
         Text(
             when {

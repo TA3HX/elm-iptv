@@ -114,7 +114,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
         val current = if (request.live) request.channels.getOrNull(index) else null
         val url = current?.streamUrl ?: request.url
         val ua = if (current != null && p != null) state.catalog.userAgent(p, current) else request.userAgent
-        player.play(url, VlcOptions.forMedia(ua, state.settings.networkCacheMs, request.live, if (current == null) request.startMs else 0, state.settings.hardwareDecoding))
+        player.play(url, VlcOptions.forMedia(ua, state.settings.networkCacheMs, request.live, if (current == null) request.startMs else 0, state.settings.hardwareDecoding, url))
     }
 
     fun close() {

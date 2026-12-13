@@ -650,8 +650,8 @@ object AboutTexts {
     )
 
     fun developer() = tx(
-        "Hüseyin Erhan Özkan\nİletişim: errhan@hotmail.com\n© 2026 Hüseyin Erhan Özkan. GNU GPL 3.0 veya sonrası lisansıyla açık kaynak.\nKaynak kodu: github.com/TA3HRJ/elm-iptv",
-        "Hüseyin Erhan Özkan\nContact: errhan@hotmail.com\n© 2026 Hüseyin Erhan Özkan. Open source under the GNU GPL 3.0 or later.\nSource code: github.com/TA3HRJ/elm-iptv",
+        "Hüseyin Erhan Özkan\nİletişim: errhan@hotmail.com\n© 2026 Hüseyin Erhan Özkan. GNU GPL 3.0 veya sonrası lisansıyla açık kaynak.\nKaynak kodu: github.com/TA3HX/elm-iptv",
+        "Hüseyin Erhan Özkan\nContact: errhan@hotmail.com\n© 2026 Hüseyin Erhan Özkan. Open source under the GNU GPL 3.0 or later.\nSource code: github.com/TA3HX/elm-iptv",
     )
 
     fun support() = tx(

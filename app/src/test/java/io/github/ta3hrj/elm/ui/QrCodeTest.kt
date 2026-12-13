@@ -31,6 +31,6 @@ class QrCodeTest {
 
     @Test
     fun `the address shows without the scheme`() {
-        assertEquals("github.com/sponsors/TA3HRJ", Support.label)
+        assertEquals("github.com/sponsors/TA3HX", Support.label)
     }
 }

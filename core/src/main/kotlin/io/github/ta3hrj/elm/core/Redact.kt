@@ -7,7 +7,8 @@ package io.github.ta3hrj.elm.core
  */
 object Redact {
     private val query = Regex("""(?i)\b(username|user|password|passwd|pwd|pass|token|auth|api[_-]?key|secret)=([^&\s"'<>]+)""")
-    private val userInfo = Regex("""(?i)(https?://)[^/\s:@"'<>]+:[^/\s@"'<>]+@""")
+    // Any scheme: IP cameras use rtsp://user:pass@host, some lists rtmp:// or udp:// with a login.
+    private val userInfo = Regex("""(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@"'<>]+:[^/\s@"'<>]+@""")
     private val xtreamPath = Regex("""(?i)/(live|movie|series|timeshift)/[^/\s"'<>]+/[^/\s"'<>]+/""")
     private val bearer = Regex("""(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}""")
 

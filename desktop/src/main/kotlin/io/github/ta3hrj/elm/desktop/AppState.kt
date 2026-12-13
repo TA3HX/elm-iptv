@@ -531,8 +531,15 @@ class AppState(
         scheduleRecording(channel, p?.title ?: channel.name, now, p?.stop?.coerceAtLeast(now + 5 * 60_000L) ?: (now + SchedulePlan.NOW_MINUTES * 60_000L))
     }
 
+    /** Recording downloads over HTTP: cameras (rtsp://) and other schemes only play. */
+    fun canRecord(channel: Channel): Boolean = io.github.ta3hrj.elm.core.StreamUrls.isHttp(channel.streamUrl)
+
     private fun scheduleRecording(channel: Channel, title: String, start: Long, stop: Long) {
         val p = playlist ?: return
+        if (!canRecord(channel)) {
+            message = tx("Bu yayın kaydedilemez (yalnızca http yayınları kaydedilir).", "This stream can't be recorded (only http streams can).")
+            return
+        }
         val end = SchedulePlan.cappedStop(start, stop)
         if (SchedulePlan.overlaps(data.recordings, channel.streamUrl, start, end)) {
             message = tx("Bu kanalda o saatte zaten bir kayıt var.", "There is already a recording of this channel at that time.")

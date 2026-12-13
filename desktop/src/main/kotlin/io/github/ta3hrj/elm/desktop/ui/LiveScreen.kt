@@ -168,7 +168,7 @@ fun LiveScreen(state: AppState) {
                                     add(ContextMenuItem(tx("Aşağı taşı", "Move down")) { state.moveInList(listName, channel, +1) })
                                 }
                                 if (state.multiview?.full != true) add(ContextMenuItem(tx("Çoklu ekranda aç", "Open in multi-view")) { state.addToMultiView(channel) })
-                                add(ContextMenuItem(tx("Şimdi kaydet", "Record now")) { state.recordNow(channel) })
+                                if (state.canRecord(channel)) add(ContextMenuItem(tx("Şimdi kaydet", "Record now")) { state.recordNow(channel) })
                                 add(ContextMenuItem(tx("Rehberi eşleştir…", "Match the guide…")) { matchFor = channel })
                             }
                             ChannelRow(state, channel, now, onPlay = { state.playChannel(channel, channels) }, onArchive = { archiveFor = channel }, extra = extra)

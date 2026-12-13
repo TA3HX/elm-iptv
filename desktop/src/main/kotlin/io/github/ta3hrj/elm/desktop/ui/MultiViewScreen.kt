@@ -134,7 +134,7 @@ private fun PaneTile(
     fun start() {
         val ch = pane.channel ?: return
         val p = state.playlist ?: return
-        player.play(ch.streamUrl, VlcOptions.forMedia(state.catalog.userAgent(p, ch), state.settings.networkCacheMs, true, 0, state.settings.hardwareDecoding))
+        player.play(ch.streamUrl, VlcOptions.forMedia(state.catalog.userAgent(p, ch), state.settings.networkCacheMs, true, 0, state.settings.hardwareDecoding, ch.streamUrl))
     }
     LaunchedEffect(pane.channel?.streamUrl) { start() }
     LaunchedEffect(audible) { player.setMuted(!audible) }

@@ -463,7 +463,9 @@ class PlayerActivity : ComponentActivity() {
             if (catchupTypeOf(channel) != null) {
                 items += DialogOption(tx("Baştan başlat", "Start over"), Icons.Filled.Replay) { startOver(channel) }
             }
-            items += DialogOption(tx("Kaydet…", "Record…"), Icons.Filled.FiberManualRecord) { chooseRecording(channel) }
+            if (io.github.ta3hrj.elm.core.StreamUrls.isHttp(channel.streamUrl)) {
+                items += DialogOption(tx("Kaydet…", "Record…"), Icons.Filled.FiberManualRecord) { chooseRecording(channel) }
+            }
             items += DialogOption(tx("Çoklu ekran", "Multi-view"), Icons.Filled.GridView) {
                 // Free this connection before the multi-view windows open theirs.
                 releasePlayer()
@@ -995,7 +997,7 @@ class PlayerActivity : ComponentActivity() {
             .setUri(request.url)
             .apply { if (isHls(request.url)) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .build()
-        exo.setMediaSource(DefaultMediaSourceFactory(dataSource).createMediaSource(item))
+        exo.setMediaSource(mediaSourceFor(dataSource, item))
         exo.prepare()
         exo.playWhenReady = true
         if (mediaPosition > 0) exo.seekTo(mediaPosition)

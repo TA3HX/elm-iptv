@@ -93,6 +93,16 @@ class ScheduleTest {
     }
 
     @Test
+    fun `cameras and other non-http streams are not recorded`() {
+        val s = state(tmp.newFolder("rec"))
+        val camera = Channel("Salon", "Kameralar", "rtsp://cam/live")
+        assertFalse(s.canRecord(camera))
+        s.recordNow(camera)
+        assertTrue(s.data.recordings.isEmpty())
+        assertTrue(s.canRecord(Channel("C", "G", "http://c/1.ts")))
+    }
+
+    @Test
     fun `record now saves the stream to a file until stopped`() {
         // An endless MPEG-TS stream, a chunk at a time.
         server.dispatcher = object : Dispatcher() {

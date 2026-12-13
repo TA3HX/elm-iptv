@@ -272,7 +272,7 @@ class MultiViewActivity : ComponentActivity() {
             .setUri(channel.streamUrl)
             .apply { if (path.endsWith(".m3u8") || path.endsWith(".m3u")) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .build()
-        player.setMediaSource(DefaultMediaSourceFactory(dataSource).createMediaSource(item))
+        player.setMediaSource(mediaSourceFor(dataSource, item))
         player.prepare()
         player.playWhenReady = true
         updateAudio()

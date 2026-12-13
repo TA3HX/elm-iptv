@@ -9,6 +9,7 @@ player: it provides and sells no channels, films or series. You add your own pro
 **Xtream Codes** login or **M3U** link.
 
 - Live TV with categories, favorites and your own lists, a TV guide (XMLTV), catch-up and recording
+- IP cameras: `rtsp://` links in an M3U list play like channels
 - Films and series with continue watching; profiles, a kids profile and a parental PIN
 - Backups (optionally with a password) and a phone page on the home network for restoring them
 - No analytics, ads or accounts: everything stays on the device
@@ -21,7 +22,7 @@ installed, the app tells you about new versions and installs them itself. Window
 installed.
 
 **Support:** ELM IPTV is free and has no ads. If you would like to support it:
-[GitHub Sponsors](https://github.com/sponsors/TA3HRJ) (also in the app under About).
+[GitHub Sponsors](https://github.com/sponsors/TA3HX) (also in the app under About).
 
 **License:** GPL-3.0-or-later ([LICENSE](LICENSE)). The ELM IPTV name and logo are not covered by it
 ([TRADEMARKS.md](TRADEMARKS.md)). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Security reports:
@@ -93,6 +94,8 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
   geriye dönük izlemesi olan kanallar arşivden devam eder
 - **Ses, altyazı, görüntü:** oynatırken Menü (☰) → ses dili, altyazı, Sığdır / Doldur / Uzat
 - **Çoklu ekran:** 4 kanala kadar (her pencere ayrı bağlantı; sağlayıcı izin verdiği sürece). Menü (☰) → Çoklu ekran
+- **IP kamera (rtsp://):** M3U listesindeki `rtsp://kullanıcı:parola@adres/yol` satırları kanal gibi açılır (görüntü ve ses TCP ile;
+  RTSP vermeyen kameralar için go2rtc gibi bir köprü kullanılabilir). Bu kanallarda kayıt yoktur; parolalar hata günlüğünde gizlenir
 - **Genel arama:** kanal, film ve dizi tek ekranda
 - **Saat:** ana ekran, TV rehberi ve bölümler ekranının başlığında saat ve tarih (cihazın 12/24 saat ayarına göre)
 - **Arşiv:** kategori listesinde "⟲ Arşiv": yalnızca geriye dönük izlemesi olan kanallar; kanal seçince geçmiş
@@ -274,7 +277,7 @@ kodu Android uygulamasıyla ortaktır (`core/`).
 
 ## Destek
 
-ELM IPTV ücretsizdir ve reklam içermez. Desteklemek isterseniz: [GitHub Sponsors](https://github.com/sponsors/TA3HRJ)
+ELM IPTV ücretsizdir ve reklam içermez. Desteklemek isterseniz: [GitHub Sponsors](https://github.com/sponsors/TA3HX)
 (uygulamada Hakkında → Destek ol). Tamamen isteğe bağlıdır.
 
 ## Lisans

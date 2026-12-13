@@ -102,6 +102,8 @@ class ParityFeaturesTest {
         val text = storage.errorLog.readText()
         assertTrue(text.contains("first problem") && text.contains("second problem\n\tat somewhere\n"))
         assertTrue(text.indexOf("first") < text.indexOf("second"))
+        storage.logError("Playback failed: rtsp://admin:s3cret@cam/live", now = 1_500)
+        assertFalse(storage.errorLog.readText().contains("s3cret"))
         repeat(200) { storage.logError("x".repeat(1_000), now = 2_000L + it) }
         assertTrue(storage.errorLog.length() <= Storage.ERROR_LOG_MAX + 16)
         assertFalse(storage.errorLog.readText().contains("first problem"))

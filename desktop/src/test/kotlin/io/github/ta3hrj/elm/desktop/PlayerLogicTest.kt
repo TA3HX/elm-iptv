@@ -48,6 +48,8 @@ class PlayerLogicTest {
         assertFalse(":http-reconnect" in options)
         assertTrue(":http-reconnect" in VlcOptions.forMedia("UA", 100, live = true))
         assertTrue(":network-caching=300" in VlcOptions.forMedia("UA", 100, live = true))
+        assertTrue(":rtsp-tcp" in VlcOptions.forMedia("UA", 1000, live = true, url = "rtsp://cam/live"))
+        assertFalse(":rtsp-tcp" in VlcOptions.forMedia("UA", 1000, live = true, url = "http://h/1.ts"))
     }
 
     @Test
