@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0
+
+- **IP cameras:** `rtsp://` links in an M3U list play like channels (picture and sound over TCP), also in
+  multi-view; passwords in such addresses are hidden in logs.
+- **Phones and tablets:** on-screen buttons in the live player; a tappable channel list with ‹ › for
+  categories; picture-in-picture when Home is pressed (Android 8+); brightness and volume by sliding along
+  the left and right screen edges; the welcome screen is one scrolling column on upright phones.
+- **Windows and Linux:** notice when a newer version is out; player options (picture, speed, audio delay,
+  sleep timer); hiding channels and categories; channel and category order; programme search; guide time
+  shift; "Are you still there?"; a local error log; backups (optionally with a password, TV backups can be
+  restored too); own channel lists; watch later; matching a channel to the guide by hand; programme
+  reminders; recording; profiles, a kids profile and a parental PIN; multi-view with up to four channels.
+- Links point to the renamed GitHub account (TA3HX).
+
 ## 1.0.1
 
 - The page a phone opens to send or download backups (Settings -> Accounts and system -> Backup) has a
