@@ -1207,7 +1207,7 @@ class PlayerActivity : ComponentActivity() {
                 player?.prepare()
                 return
             }
-            val wait = Reconnect.delayMs(retries, isNetworkProblem(error))
+            val wait = if (cameraRefused(error)) null else Reconnect.delayMs(retries, isNetworkProblem(error))
             logDrop(error, wait)
             if (wait != null && retries < Reconnect.QUICK_TRIES) {
                 val code = httpStatus(error)?.let { " (HTTP $it)" }.orEmpty()
@@ -1275,7 +1275,7 @@ class PlayerActivity : ComponentActivity() {
         runCatching { (getSystemService(CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager)?.unregisterNetworkCallback(callback) }
     }
 
-    private fun describe(error: PlaybackException): String = when (error.errorCode) {
+    private fun describe(error: PlaybackException): String = rtspStatus(error)?.let(::cameraProblem) ?: when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> tx(
             "Sunucu yayını reddetti (HTTP ${httpStatus(error) ?: "?"}). Abonelik, bağlantı sınırı veya kanal kapalı olabilir; " +
                 "sağlayıcı belirli bir User-Agent istiyorsa Listeler ekranından girebilirsiniz.",

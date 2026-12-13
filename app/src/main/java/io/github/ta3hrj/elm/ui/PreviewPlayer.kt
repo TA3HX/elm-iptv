@@ -28,6 +28,7 @@ import io.github.ta3hrj.elm.player.PlaybackTimers
 import io.github.ta3hrj.elm.player.Reconnect
 import io.github.ta3hrj.elm.player.ServerCloseGuard
 import io.github.ta3hrj.elm.player.isNetworkProblem
+import io.github.ta3hrj.elm.player.cameraRefused
 import io.github.ta3hrj.elm.player.dropLine
 import io.github.ta3hrj.elm.player.bufferFullLine
 import io.github.ta3hrj.elm.player.dropReason
@@ -165,6 +166,8 @@ class PreviewSession internal constructor(private val context: Context, private 
                 player?.prepare()
                 return
             }
+            // A camera that refused the login is not asked again and again.
+            if (cameraRefused(error)) failures = Reconnect.QUICK_TRIES
             scheduleRetry(isNetworkProblem(error), error)
         }
     }

@@ -2,6 +2,8 @@ package io.github.ta3hrj.elm.player
 
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import io.github.ta3hrj.elm.core.tx
 
 /**
  * When to try a dropped live stream again, for the full-screen player and the preview alike: a few quick
@@ -32,9 +34,41 @@ internal fun httpStatus(error: PlaybackException): Int? {
     return null
 }
 
+/** RTSP status code behind a playback error (401: the camera refused the login), if the camera answered with one. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun rtspStatus(error: PlaybackException): Int? {
+    var cause: Throwable? = error.cause
+    while (cause != null) {
+        if (cause is RtspMediaSource.RtspPlaybackException) rtspStatusIn(cause.message)?.let { return it }
+        cause = cause.cause
+    }
+    return null
+}
+
+/** Media3 reports a refused RTSP request as "<METHOD> <status>", for example "OPTIONS 401". */
+internal fun rtspStatusIn(message: String?): Int? =
+    message?.let { Regex("""^[A-Z_]+ (\d{3})$""").find(it.trim()) }?.groupValues?.get(1)?.toInt()
+
+/** A camera that refused the stream (wrong login, unknown stream name): trying again cannot help. */
+internal fun cameraRefused(error: PlaybackException): Boolean = rtspStatus(error)?.let { it in 400..499 } == true
+
+/** What to tell the viewer when a camera refused the stream with RTSP status [code]. */
+internal fun cameraProblem(code: Int): String = when (code) {
+    401, 403 -> tx(
+        "Kamera kullanıcı adını veya parolayı kabul etmedi (RTSP $code). Kamera adresindeki rtsp://kullanıcı:parola@… kısmını kontrol edin.",
+        "The camera did not accept the user name or password (RTSP $code). Check the rtsp://user:password@… part of the camera address.",
+    )
+    404 -> tx(
+        "Kamerada bu akış yok (RTSP 404). Adresin sonundaki akış adını kontrol edin.",
+        "The camera has no such stream (RTSP 404). Check the stream name at the end of the address.",
+    )
+    else -> tx("Kamera yayını reddetti (RTSP $code).", "The camera refused the stream (RTSP $code).")
+}
+
 /** Errors that a working connection would fix (as opposed to a refused, missing or undecodable stream). */
 internal fun isNetworkProblem(error: PlaybackException): Boolean {
     httpStatus(error)?.let { code -> return code >= 500 || code == 408 || code == 429 }
+    rtspStatus(error)?.let { code -> return code >= 500 }
     return when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,

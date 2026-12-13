@@ -260,7 +260,11 @@ class MultiViewActivity : ComponentActivity() {
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         pane.failed = true
-                        pane.label.text = "${channel.name} · " + tx("açılamadı (bağlantı sınırı?)", "failed (connection limit?)")
+                        pane.label.text = "${channel.name} · " + when (rtspStatus(error)) {
+                            401, 403 -> tx("kamera girişi reddedildi", "camera login refused")
+                            null -> tx("açılamadı (bağlantı sınırı?)", "failed (connection limit?)")
+                            else -> tx("kamera yayını reddetti", "camera refused the stream")
+                        }
                     }
                 })
                 pane.player = exo
