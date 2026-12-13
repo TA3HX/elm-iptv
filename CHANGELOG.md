@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+- **Cameras:** when a camera refuses the user name or password, the player says so (RTSP 401) instead of
+  "No connection", and stops asking again; a wrong stream name (404) is named too, also in multiview.
+- **Look:** the navy brand glow is now behind every menu screen (home, guide, films, series, search,
+  playlists, profiles, recordings, backup, welcome), darker and with a fainter emblem.
+
 ## 1.1.1
 
 - **Add cameras by address:** a new kind of list, "IP camera", takes a name and an `rtsp://` address per
