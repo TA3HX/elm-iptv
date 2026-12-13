@@ -46,12 +46,21 @@ data class AppRelease(
             )
         }
 
+        /**
+         * What the app calls itself on our own update server, e.g. "ELM-IPTV/1.1.2 (Fire TV)", so the server can
+         * count versions and platforms. Only for [manifestUrl] and the APK next to it: playlists and streams keep
+         * their neutral User-Agent.
+         */
+        fun userAgent(version: String, platform: String): String = "ELM-IPTV/${version.trim()} ($platform)"
+
         /** Reads [manifestUrl]. Null when there is no answer (no network, server down) or it cannot be read. */
-        suspend fun fetchLatest(client: OkHttpClient, manifestUrl: String): AppRelease? =
+        suspend fun fetchLatest(client: OkHttpClient, manifestUrl: String, userAgent: String? = null): AppRelease? =
             withContext(Dispatchers.IO) {
                 val url = manifestUrl.toHttpUrlOrNull() ?: return@withContext null
                 // No cached copy: a new release must show up as soon as it is published.
-                val request = Request.Builder().url(url).header("Cache-Control", "no-cache").build()
+                val request = Request.Builder().url(url).header("Cache-Control", "no-cache")
+                    .apply { if (!userAgent.isNullOrBlank()) header("User-Agent", userAgent) }
+                    .build()
                 runCatching {
                     client.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) null else parse(response.body?.string().orEmpty(), url.toString())

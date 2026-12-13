@@ -64,4 +64,15 @@ class AppReleaseTest {
             assertNull(AppRelease.fetchLatest(OkHttpClient(), "not a url"))
         }
     }
+
+    @Test
+    fun tellsOurServerItsVersion() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(latest))
+            val ua = AppRelease.userAgent("1.1.2", "Fire TV")
+            assertEquals("ELM-IPTV/1.1.2 (Fire TV)", ua)
+            AppRelease.fetchLatest(OkHttpClient(), server.url("/latest.json").toString(), ua)
+            assertEquals(ua, server.takeRequest().getHeader("User-Agent"))
+        }
+    }
 }

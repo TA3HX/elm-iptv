@@ -27,8 +27,18 @@ class Updates(
 
     suspend fun check(): Check {
         if (!enabled) return Check.Unreachable
-        val release = AppRelease.fetchLatest(http, manifestUrl) ?: return Check.Unreachable
+        val release = AppRelease.fetchLatest(http, manifestUrl, AppRelease.userAgent(currentVersion, platform())) ?: return Check.Unreachable
         return if (Versions.isNewer(release.version, currentVersion)) Check.Newer(release.version) else Check.UpToDate
+    }
+
+    private fun platform(): String {
+        val os = System.getProperty("os.name").orEmpty()
+        return when {
+            os.startsWith("Windows", ignoreCase = true) -> "Windows"
+            os.startsWith("Linux", ignoreCase = true) -> "Linux"
+            os.startsWith("Mac", ignoreCase = true) -> "macOS"
+            else -> "desktop"
+        }
     }
 
     companion object {

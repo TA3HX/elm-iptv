@@ -188,6 +188,7 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
   çubuğunda logo, kalan süre ve 4K / FHD / HD, Dolby, 5.1, CC rozetleri
 - **İlk açılış rehberi:** liste ekleme adımları, dil seçimi ve yedekten geri yükleme
 - Nötr User-Agent (`ExoPlayer (Linux; Android)`: uygulama adı ve sürüm göndermez; tarayıcı başlığı kullanmaz çünkü birçok panel tarayıcıları engeller); liste başına değiştirilebilir
+- Yalnızca kendi güncelleme sunucumuza (`latest.json` ve APK) `ELM-IPTV/sürüm (platform)` gönderilir, örn. `ELM-IPTV/1.1.2 (Fire TV)`; hangi sürümün kullanıldığını saymak için. Cihaz kimliği, liste veya kanal bilgisi gönderilmez
 - **TV rehberi (EPG)**
   - Kaynak: Xtream'de `xmltv.php`, M3U'da `url-tvg` / `x-tvg-url` başlığı otomatik kullanılır; liste başına kendi
     XMLTV adres(ler)inizi de girebilirsiniz (`.xml` ve `.xml.gz`)

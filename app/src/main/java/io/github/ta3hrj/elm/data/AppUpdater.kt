@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import io.github.ta3hrj.elm.BuildConfig
 import io.github.ta3hrj.elm.core.AppRelease
 import io.github.ta3hrj.elm.core.Versions
+import io.github.ta3hrj.elm.ui.FormFactor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -52,7 +53,7 @@ class AppUpdater(
     /** Compares the latest published release with this app. */
     suspend fun check(): Check {
         if (!enabled) return Check.Unreachable
-        val release = AppRelease.fetchLatest(http, manifestUrl) ?: return Check.Unreachable
+        val release = AppRelease.fetchLatest(http, manifestUrl, userAgent) ?: return Check.Unreachable
         prefs.edit().putLong(PREF_CHECKED_AT, System.currentTimeMillis()).apply()
         return if (Versions.isNewer(release.version, currentVersion)) Check.Newer(release) else Check.UpToDate
     }
@@ -62,6 +63,9 @@ class AppUpdater(
         enabled && now - prefs.getLong(PREF_CHECKED_AT, 0L) > CHECK_EVERY_MS
 
     val lastCheckedAt: Long get() = prefs.getLong(PREF_CHECKED_AT, 0L)
+
+    /** Sent only to our update server (see [AppRelease.userAgent]). */
+    private val userAgent: String by lazy { AppRelease.userAgent(currentVersion, platform(context)) }
 
     /** "Later" on the start-up question: asked again for this version only after a few days. */
     fun postpone(version: String) {
@@ -77,7 +81,7 @@ class AppUpdater(
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "ELM-IPTV-${release.version}.apk")
         val result = runCatching {
-            http.newCall(Request.Builder().url(release.apkUrl).build()).execute().use { response ->
+            http.newCall(Request.Builder().url(release.apkUrl).header("User-Agent", userAgent).build()).execute().use { response ->
                 if (!response.isSuccessful) return@runCatching Download.Failed("HTTP ${response.code}")
                 val body = response.body ?: return@runCatching Download.Failed("empty")
                 val total = body.contentLength().takeIf { it > 0 } ?: release.apkSize
@@ -135,6 +139,15 @@ class AppUpdater(
         if (Build.VERSION.SDK_INT < 26) return false
         val exact = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching { context.startActivity(exact) }.isSuccess
+    }
+
+    private fun platform(context: Context): String {
+        val pm = context.packageManager
+        return when {
+            pm.hasSystemFeature("amazon.hardware.fire_tv") -> "Fire TV"
+            FormFactor.isTouchDevice(context) -> "Android"
+            else -> "Android TV"
+        }
     }
 
     private fun versionCode(info: PackageInfo): Long =
