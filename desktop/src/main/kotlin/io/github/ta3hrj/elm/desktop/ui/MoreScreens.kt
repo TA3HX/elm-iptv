@@ -150,7 +150,7 @@ fun PlaylistsScreen(state: AppState, welcome: Boolean) {
         if (welcome) {
             Text(tx("ELM IPTV'ye hoş geldiniz", "Welcome to ELM IPTV"), style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
-            Text(tx("Başlamak için sağlayıcınızın verdiği M3U adresini veya Xtream bilgilerini ekleyin.", "To start, add the M3U address or Xtream details your provider gave you."), color = Muted)
+            Text(tx("Başlamak için sağlayıcınızın verdiği M3U adresini veya Xtream bilgilerini ekleyin; yalnızca kamera izleyecekseniz IP kameralarınızı ekleyin.", "To start, add the M3U address or Xtream details your provider gave you; to watch cameras only, add your IP cameras."), color = Muted)
             Spacer(Modifier.height(16.dp))
         } else {
             Text(tx("Listeler", "Playlists"), style = MaterialTheme.typography.headlineSmall)
@@ -159,6 +159,7 @@ fun PlaylistsScreen(state: AppState, welcome: Boolean) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { editing = SavedPlaylist(0, tx("Listem", "My playlist"), SavedPlaylist.TYPE_XTREAM) }) { Text(tx("+ Xtream hesabı", "+ Xtream account")) }
             OutlinedButton(onClick = { editing = SavedPlaylist(0, tx("Listem", "My playlist"), SavedPlaylist.TYPE_M3U) }) { Text(tx("+ M3U listesi", "+ M3U playlist")) }
+            OutlinedButton(onClick = { editing = SavedPlaylist(0, io.github.ta3hrj.elm.core.Cameras.group(), SavedPlaylist.TYPE_CAMERAS) }) { Text(tx("+ IP kamera", "+ IP camera")) }
         }
         Spacer(Modifier.height(16.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,7 +170,11 @@ fun PlaylistsScreen(state: AppState, welcome: Boolean) {
                         Column(Modifier.weight(1f)) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                if (p.isXtream) "Xtream · ${Redact.text(p.server)} · ${p.username}" else "M3U · ${Redact.text(p.url)}",
+                                when {
+                                    p.isXtream -> "Xtream · ${Redact.text(p.server)} · ${p.username}"
+                                    p.isCameras -> tx("IP kamera · ", "IP cameras · ") + io.github.ta3hrj.elm.core.Cameras.fromText(p.url).joinToString(", ") { it.name }
+                                    else -> "M3U · ${Redact.text(p.url)}"
+                                },
                                 color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -197,12 +202,21 @@ private fun PlaylistForm(initial: SavedPlaylist, onSave: (SavedPlaylist) -> Unit
     var advanced by remember { mutableStateOf(initial.userAgent != null || initial.guideUrl.isNotBlank() || initial.guideShiftMinutes != 0) }
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (initial.id == 0L) tx("Liste ekle", "Add a playlist") else tx("Listeyi düzenle", "Edit the playlist"), style = MaterialTheme.typography.headlineSmall)
+        // The address means something else in a camera list, so switching to or from one starts it empty.
+        fun choose(type: String) {
+            if (type == p.type) return
+            val reset = type == SavedPlaylist.TYPE_CAMERAS || p.isCameras
+            p = p.copy(type = type, url = if (reset) "" else p.url)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = p.isXtream, onClick = { p = p.copy(type = SavedPlaylist.TYPE_XTREAM) }, label = { Text("Xtream") })
-            FilterChip(selected = !p.isXtream, onClick = { p = p.copy(type = SavedPlaylist.TYPE_M3U) }, label = { Text("M3U") })
+            FilterChip(selected = p.isXtream, onClick = { choose(SavedPlaylist.TYPE_XTREAM) }, label = { Text("Xtream") })
+            FilterChip(selected = p.type == SavedPlaylist.TYPE_M3U, onClick = { choose(SavedPlaylist.TYPE_M3U) }, label = { Text("M3U") })
+            FilterChip(selected = p.isCameras, onClick = { choose(SavedPlaylist.TYPE_CAMERAS) }, label = { Text(tx("IP kamera", "IP camera")) })
         }
         OutlinedTextField(p.name, { p = p.copy(name = it) }, label = { Text(tx("Ad", "Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        if (p.isXtream) {
+        if (p.isCameras) {
+            CameraEditor(p.url) { p = p.copy(url = it) }
+        } else if (p.isXtream) {
             OutlinedTextField(p.server, { p = p.copy(server = it) }, label = { Text(tx("Sunucu (ör. http://sunucu:8080)", "Server (e.g. http://server:8080)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(p.username, { p = p.copy(username = it) }, label = { Text(tx("Kullanıcı adı", "Username")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
@@ -221,8 +235,8 @@ private fun PlaylistForm(initial: SavedPlaylist, onSave: (SavedPlaylist) -> Unit
                 OutlinedButton(onClick = { chooseFile()?.let { p = p.copy(url = it) } }) { Text(tx("Dosya…", "File…")) }
             }
         }
-        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) tx("Gelişmiş ▲", "Advanced ▲") else tx("Gelişmiş ▼", "Advanced ▼")) }
-        if (advanced) {
+        if (!p.isCameras) TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) tx("Gelişmiş ▲", "Advanced ▲") else tx("Gelişmiş ▼", "Advanced ▼")) }
+        if (advanced && !p.isCameras) {
             OutlinedTextField(p.guideUrl, { p = p.copy(guideUrl = it) }, label = { Text(tx("Rehber (XMLTV) adresi — boş: listenin kendi rehberi", "Guide (XMLTV) address — empty: the playlist's own")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(p.userAgent.orEmpty(), { p = p.copy(userAgent = it.ifBlank { null }) }, label = { Text("User-Agent") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -236,11 +250,53 @@ private fun PlaylistForm(initial: SavedPlaylist, onSave: (SavedPlaylist) -> Unit
                 style = MaterialTheme.typography.bodySmall, color = Muted,
             )
         }
-        val valid = p.name.isNotBlank() && if (p.isXtream) p.server.isNotBlank() && p.username.isNotBlank() && p.password.isNotBlank() else p.url.isNotBlank()
+        val valid = p.name.isNotBlank() && when {
+            p.isXtream -> p.server.isNotBlank() && p.username.isNotBlank() && p.password.isNotBlank()
+            p.isCameras -> io.github.ta3hrj.elm.core.Cameras.fromText(p.url).isNotEmpty()
+            else -> p.url.isNotBlank()
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { onSave(p.copy(name = p.name.trim(), server = p.server.trim(), username = p.username.trim(), url = p.url.trim())) }, enabled = valid) { Text(tx("Kaydet ve yükle", "Save and load")) }
             OutlinedButton(onClick = onCancel) { Text(tx("Vazgeç", "Cancel")) }
         }
+    }
+}
+
+/** The cameras of a camera list, kept as M3U [text]: remove, or add one with a name and an address. */
+@Composable
+private fun CameraEditor(text: String, onChange: (String) -> Unit) {
+    val cameras = remember(text) { io.github.ta3hrj.elm.core.Cameras.fromText(text) }
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    Text(
+        tx(
+            "Kamera adresleri yalnızca bu bilgisayarda saklanır ve hiçbir sunucuya gönderilmez; görüntü doğrudan kameradan gelir. Adres genelde rtsp://kullanıcı:parola@192.168.1.20:554/… biçimindedir. RTSP vermeyen kameralar (ör. bazı Xiaomi modelleri) için go2rtc gibi bir köprünün verdiği adres yazılır.",
+            "Camera addresses are kept on this computer only and are never sent to any server; the picture comes straight from the camera. An address usually looks like rtsp://user:password@192.168.1.20:554/…. For cameras without RTSP (such as some Xiaomi models), use the address a bridge such as go2rtc gives.",
+        ),
+        style = MaterialTheme.typography.bodySmall, color = Muted,
+    )
+    for ((index, c) in cameras.withIndex()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(c.name)
+                Text(io.github.ta3hrj.elm.core.Cameras.shown(c), style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = { onChange(io.github.ta3hrj.elm.core.Cameras.toText(cameras.filterIndexed { i, _ -> i != index })) }) { Text(tx("Kaldır", "Remove")) }
+        }
+    }
+    OutlinedTextField(name, { name = it }, label = { Text(tx("Kamera adı (ör. Salon)", "Camera name (e.g. Living room)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(url, { url = it; problem = null }, label = { Text(tx("Kamera adresi (rtsp://…)", "Camera address (rtsp://…)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = {
+            problem = io.github.ta3hrj.elm.core.Cameras.problem(url)
+            if (problem == null) {
+                onChange(io.github.ta3hrj.elm.core.Cameras.toText(io.github.ta3hrj.elm.core.Cameras.add(cameras, name, url)))
+                name = ""
+                url = ""
+            }
+        }) { Text(tx("+ Kamerayı ekle", "+ Add the camera")) }
+        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 

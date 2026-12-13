@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.Flow
 object PlaylistType {
     const val M3U = "m3u"
     const val XTREAM = "xtream"
+
+    /** IP cameras typed into the app; [PlaylistEntity.url] holds them as M3U text (see Cameras in core). */
+    const val CAMERAS = "cameras"
 }
 
 @Entity(tableName = "playlists")
@@ -30,7 +33,7 @@ data class PlaylistEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val type: String,
-    /** M3U link, or the Xtream server address. */
+    /** M3U link, the Xtream server address, or for a camera list the cameras as M3U text. */
     val url: String,
     val username: String? = null,
     val password: String? = null,

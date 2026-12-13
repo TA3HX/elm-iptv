@@ -9,7 +9,7 @@ player: it provides and sells no channels, films or series. You add your own pro
 **Xtream Codes** login or **M3U** link.
 
 - Live TV with categories, favorites and your own lists, a TV guide (XMLTV), catch-up and recording
-- IP cameras: `rtsp://` links in an M3U list play like channels
+- IP cameras: add them by address (no IPTV account needed), or as `rtsp://` links in an M3U list
 - Films and series with continue watching; profiles, a kids profile and a parental PIN
 - Backups (optionally with a password) and a phone page on the home network for restoring them
 - No analytics, ads or accounts: everything stays on the device
@@ -94,8 +94,10 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
   geriye dönük izlemesi olan kanallar arşivden devam eder
 - **Ses, altyazı, görüntü:** oynatırken Menü (☰) → ses dili, altyazı, Sığdır / Doldur / Uzat
 - **Çoklu ekran:** 4 kanala kadar (her pencere ayrı bağlantı; sağlayıcı izin verdiği sürece). Menü (☰) → Çoklu ekran
-- **IP kamera (rtsp://):** M3U listesindeki `rtsp://kullanıcı:parola@adres/yol` satırları kanal gibi açılır (görüntü ve ses TCP ile;
-  RTSP vermeyen kameralar için go2rtc gibi bir köprü kullanılabilir). Bu kanallarda kayıt yoktur; parolalar hata günlüğünde gizlenir
+- **IP kamera (rtsp://):** Yeni liste → "IP kamera": ad ve `rtsp://kullanıcı:parola@adres/yol` girilerek kameralar eklenir; IPTV
+  hesabı gerekmez. Adresler yalnızca cihazda saklanır (yedeğe girer), hiçbir yerden indirilmez; görüntü doğrudan kameradan gelir
+  (görüntü ve ses TCP ile). M3U listesindeki `rtsp://` satırları da açılır. RTSP vermeyen kameralar için go2rtc gibi bir köprü
+  kullanılabilir. Bu kanallarda kayıt yoktur; parolalar ekranda ve hata günlüğünde gizlenir
 - **Genel arama:** kanal, film ve dizi tek ekranda
 - **Saat:** ana ekran, TV rehberi ve bölümler ekranının başlığında saat ve tarih (cihazın 12/24 saat ayarına göre)
 - **Arşiv:** kategori listesinde "⟲ Arşiv": yalnızca geriye dönük izlemesi olan kanallar; kanal seçince geçmiş

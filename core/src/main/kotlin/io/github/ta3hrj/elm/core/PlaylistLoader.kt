@@ -24,6 +24,7 @@ class PlaylistLoader(
     suspend fun load(source: PlaylistSource): LoadedPlaylist = try {
         when (source) {
             is PlaylistSource.M3u -> loadM3u(source).let { LoadedPlaylist(it.channels, epgUrls = it.epgUrls) }
+            is PlaylistSource.Cameras -> LoadedPlaylist(M3uParser.parse(source.text))
             is PlaylistSource.Xtream -> XtreamClient(http, source, userAgentFor(source)).run {
                 val account = account()
                 val channels = liveChannels()

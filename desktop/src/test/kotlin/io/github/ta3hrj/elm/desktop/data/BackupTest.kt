@@ -130,6 +130,21 @@ class BackupTest {
         assertEquals(1, Backup.restore(locked, AppData(), "parola").added)
     }
 
+    @Test
+    fun `camera lists go into the backup and come back, also from a TV backup`() {
+        val text = io.github.ta3hrj.elm.core.Cameras.toText(listOf(io.github.ta3hrj.elm.core.Camera("Salon", "rtsp://u:p@cam/live")))
+        val cams = SavedPlaylist(1, "Ev kameraları", SavedPlaylist.TYPE_CAMERAS, url = text)
+        val back = Backup.restore(Backup.build(AppData(playlists = listOf(cams))), AppData()).data
+        assertEquals(listOf(cams), back.playlists)
+        assertTrue(back.playlists.single().source() is io.github.ta3hrj.elm.core.PlaylistSource.Cameras)
+        val json = kotlinx.serialization.json.JsonPrimitive(text).toString()
+        val tv = """{"format": "elm-iptv-backup", "version": 2, "playlists": [{"name": "", "type": "cameras", "url": $json}]}"""
+        val restored = Backup.restore(tv, AppData()).data.playlists.single()
+        assertTrue(restored.isCameras)
+        assertEquals(io.github.ta3hrj.elm.core.Cameras.group(), restored.name)
+        assertEquals(listOf("Salon"), io.github.ta3hrj.elm.core.Cameras.fromText(restored.url).map { it.name })
+    }
+
     @Test(expected = PlaylistException::class)
     fun `a file that is not a backup is refused`() {
         Backup.restore("""{"format": "something else"}""", AppData())

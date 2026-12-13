@@ -149,4 +149,18 @@ class RepositoryTest {
         )
         assertFalse(repository.move(ChannelQuery.Favorites, all[2], -1))
     }
+    @Test
+    fun aCameraListIsStoredLiveWithoutDownloading() = runBlocking {
+        val text = io.github.ta3hrj.elm.core.Cameras.toText(
+            listOf(
+                io.github.ta3hrj.elm.core.Camera("Salon", "rtsp://cam1/live"),
+                // An address that looks like a film still stays a camera.
+                io.github.ta3hrj.elm.core.Camera("Kapı", "http://cam2/movie/clip.mp4"),
+            ),
+        )
+        val id = repository.add(PlaylistEntity(name = "Kameralar", type = PlaylistType.CAMERAS, url = text))
+        assertEquals(listOf("Salon", "Kapı"), db.channels().all(id).map { it.name })
+        assertEquals(2, db.playlists().get(id)?.channelCount)
+        assertTrue(db.playlists().get(id)?.toSource() is io.github.ta3hrj.elm.core.PlaylistSource.Cameras)
+    }
 }

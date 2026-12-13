@@ -17,9 +17,9 @@ import java.util.zip.GZIPOutputStream
 data class SavedPlaylist(
     val id: Long,
     val name: String,
-    /** [TYPE_M3U] or [TYPE_XTREAM]. */
+    /** [TYPE_M3U], [TYPE_XTREAM] or [TYPE_CAMERAS]. */
     val type: String,
-    /** M3U: address or local file path. */
+    /** M3U: address or local file path. Cameras: the cameras as M3U text (see Cameras in core). */
     val url: String = "",
     val server: String = "",
     val username: String = "",
@@ -33,16 +33,18 @@ data class SavedPlaylist(
     val guideShiftMinutes: Int = 0,
 ) {
     val isXtream: Boolean get() = type == TYPE_XTREAM
+    val isCameras: Boolean get() = type == TYPE_CAMERAS
 
-    fun source(): PlaylistSource = if (isXtream) {
-        PlaylistSource.Xtream(server, username, password, userAgent?.ifBlank { null }, liveFormat)
-    } else {
-        PlaylistSource.M3u(url, userAgent?.ifBlank { null })
+    fun source(): PlaylistSource = when {
+        isXtream -> PlaylistSource.Xtream(server, username, password, userAgent?.ifBlank { null }, liveFormat)
+        isCameras -> PlaylistSource.Cameras(url)
+        else -> PlaylistSource.M3u(url, userAgent?.ifBlank { null })
     }
 
     companion object {
         const val TYPE_M3U = "m3u"
         const val TYPE_XTREAM = "xtream"
+        const val TYPE_CAMERAS = "cameras"
     }
 }
 

@@ -69,6 +69,8 @@ class Catalog(
             return split(parsed.channels, null, parsed.epgUrls)
         }
         val loaded = loader.load(playlist.source())
+        // Cameras are live only, with no guide.
+        if (playlist.isCameras) return PlaylistContent(loaded.channels, null, emptyList())
         return if (playlist.isXtream) PlaylistContent(loaded.channels, loaded.account, loaded.epgUrls) else split(loaded.channels, null, loaded.epgUrls)
     }
 
@@ -190,7 +192,7 @@ class Catalog(
     private fun xtream(playlist: SavedPlaylist) = XtreamClient(http, playlist.source() as PlaylistSource.Xtream, userAgent(playlist))
 
     private fun localFile(playlist: SavedPlaylist): File? {
-        if (playlist.isXtream) return null
+        if (playlist.isXtream || playlist.isCameras) return null
         val url = playlist.url.trim()
         val path = when {
             url.startsWith("file:", ignoreCase = true) -> runCatching { File(java.net.URI(url)) }.getOrNull()

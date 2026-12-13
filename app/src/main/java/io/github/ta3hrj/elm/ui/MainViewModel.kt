@@ -1323,6 +1323,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val id = repository.add(playlist)
                 applyAdultLock(id)
                 selectPlaylist(id)
+                if (playlist.type == PlaylistType.CAMERAS) {
+                    // Cameras have no guide to download.
+                    _message.value = tx("Kameralar eklendi.", "Cameras added.")
+                    onSuccess()
+                    return@launch
+                }
                 _message.value = tx("Liste eklendi. TV rehberi arka planda indiriliyor…", "Playlist added. The TV guide is downloading in the background…")
                 onSuccess()
                 guide.refreshInBackground(id)

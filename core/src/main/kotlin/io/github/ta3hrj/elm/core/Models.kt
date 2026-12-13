@@ -18,6 +18,11 @@ sealed interface PlaylistSource {
         /** "ts" (MPEG-TS) is the most widely supported; "m3u8" uses HLS. */
         val liveFormat: String = "ts",
     ) : PlaylistSource
+
+    /** IP cameras typed into the app, kept as M3U text (see [Cameras]); nothing is downloaded. */
+    data class Cameras(val text: String) : PlaylistSource {
+        override val userAgent: String? get() = null
+    }
 }
 
 /** One live channel, independent of the source format. */

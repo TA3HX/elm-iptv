@@ -124,7 +124,7 @@ object Backup {
         for (e in root.array("playlists")) {
             val o = e.jsonObject
             val type = o.str("type") ?: continue
-            if (type != SavedPlaylist.TYPE_M3U && type != SavedPlaylist.TYPE_XTREAM) continue
+            if (type != SavedPlaylist.TYPE_M3U && type != SavedPlaylist.TYPE_XTREAM && type != SavedPlaylist.TYPE_CAMERAS) continue
             val url = o.str("url").orEmpty()
             val user = o.str("username").orEmpty()
             val xtream = type == SavedPlaylist.TYPE_XTREAM
@@ -135,7 +135,7 @@ object Backup {
                 val newId = (d.playlists.maxOfOrNull { it.id } ?: 0L) + 1
                 val p = SavedPlaylist(
                     id = newId,
-                    name = o.str("name")?.ifBlank { null } ?: url,
+                    name = o.str("name")?.ifBlank { null } ?: if (type == SavedPlaylist.TYPE_CAMERAS) io.github.ta3hrj.elm.core.Cameras.group() else url,
                     type = type,
                     url = if (xtream) "" else url,
                     server = if (xtream) url else "",

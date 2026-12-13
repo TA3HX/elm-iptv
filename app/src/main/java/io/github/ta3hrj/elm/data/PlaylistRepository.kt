@@ -293,7 +293,8 @@ class PlaylistRepository(
         val id = playlists.insert(
             playlist.copy(
                 url = normalizedUrl(playlist),
-                channelCount = loaded.channels.count { M3uVod.classify(it) == M3uVod.Kind.LIVE },
+                // Camera lists are live only (see storeChannels).
+                channelCount = if (playlist.type == PlaylistType.CAMERAS) loaded.channels.size else loaded.channels.count { M3uVod.classify(it) == M3uVod.Kind.LIVE },
                 updatedAt = System.currentTimeMillis(),
                 expiresAt = loaded.account?.expiresAt,
                 serverTimezone = loaded.account?.serverTimezone,
@@ -400,7 +401,8 @@ class PlaylistRepository(
      */
     private suspend fun storeChannels(playlistId: Long, all: List<Channel>): Int {
         val playlist = playlists.get(playlistId)
-        val isM3u = playlist?.type != PlaylistType.XTREAM
+        // Camera lists are live only: an address that looks like a film stays a camera.
+        val isM3u = playlist?.type != PlaylistType.XTREAM && playlist?.type != PlaylistType.CAMERAS
         val byKind = all.groupBy { if (isM3u) M3uVod.classify(it) else M3uVod.Kind.LIVE }
         val live = byKind[M3uVod.Kind.LIVE].orEmpty()
         db.withTransaction {
@@ -487,6 +489,7 @@ fun PlaylistEntity.toSource(): PlaylistSource = when (type) {
         userAgent = userAgent,
         liveFormat = liveFormat,
     )
+    PlaylistType.CAMERAS -> PlaylistSource.Cameras(url)
     else -> PlaylistSource.M3u(url = url, userAgent = userAgent)
 }
 
