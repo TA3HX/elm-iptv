@@ -118,7 +118,7 @@ fun ProfilePicker(viewModel: MainViewModel) {
     BackHandler(onBack = viewModel::dismissProfilePicker)
     LaunchedEffect(profiles.isNotEmpty()) { if (profiles.isNotEmpty()) runCatching { focus.requestFocus() } }
 
-    Box(Modifier.fillMaxSize().background(AppBackground), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().brandGlow(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(tx("Kim izliyor?", "Who's watching?"), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(40.dp))

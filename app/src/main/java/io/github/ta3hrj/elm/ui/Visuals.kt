@@ -521,7 +521,7 @@ fun Modifier.wrapDown(listState: androidx.compose.foundation.lazy.LazyListState,
 }
 
 /**
- * The brand glow behind menu screens: deep navy with a soft blue light at the top right, a darker pool at the
+ * The brand glow behind every menu screen (drawn once at the app root): deep navy with a soft blue light at the top right, a darker pool at the
  * bottom left and the emblem faint in the corner. Only flat drawing (no blur), so it costs nothing on old
  * Fire TV sticks and stays behind the text without lowering its contrast.
  */
@@ -535,26 +535,26 @@ fun Modifier.brandGlow(): Modifier {
                 Brush.radialGradient(
                     listOf(GlowLight, Color.Transparent),
                     center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.08f),
-                    radius = size.maxDimension * 0.6f,
+                    radius = size.maxDimension * 0.5f,
                 ),
             )
             drawRect(
                 Brush.radialGradient(
                     listOf(GlowShade, Color.Transparent),
                     center = androidx.compose.ui.geometry.Offset(0f, size.height),
-                    radius = size.maxDimension * 0.45f,
+                    radius = size.maxDimension * 0.4f,
                 ),
             )
             val intrinsic = emblem.intrinsicSize
             val width = size.minDimension * 0.7f
             val height = if (intrinsic.isSpecified && intrinsic.width > 0f) width * intrinsic.height / intrinsic.width else width
             translate(left = size.width - width * 0.8f, top = size.height - height * 0.8f) {
-                with(emblem) { draw(androidx.compose.ui.geometry.Size(width, height), alpha = 0.05f) }
+                with(emblem) { draw(androidx.compose.ui.geometry.Size(width, height), alpha = 0.03f) }
             }
         },
     )
 }
 
-private val GlowBase = Color(0xFF0E1622)
-private val GlowLight = Color(0xFF1F4F86)
-private val GlowShade = Color(0xFF16324F)
+private val GlowBase = Color(0xFF0D131C)
+private val GlowLight = Color(0xFF173D66)
+private val GlowShade = Color(0xFF112840)

@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 Box(
-                    Modifier.fillMaxSize().background(AppBackground).onPreviewKeyEvent { event ->
+                    Modifier.fillMaxSize().brandGlow().onPreviewKeyEvent { event ->
                         // Someone is at the remote: the live preview's "Are you still there?" starts counting again.
                         val native = event.nativeKeyEvent
                         if (native.action == android.view.KeyEvent.ACTION_DOWN && native.repeatCount == 0) {

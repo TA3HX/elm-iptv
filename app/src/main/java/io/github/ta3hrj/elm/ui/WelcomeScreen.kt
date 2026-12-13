@@ -51,7 +51,7 @@ fun WelcomeScreen(viewModel: MainViewModel, onAddPlaylist: () -> Unit, onRestore
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
     Box(
-        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF16263D), AppBackground), radius = 1600f)),
+        Modifier.fillMaxSize().brandGlow(),
         contentAlignment = Alignment.Center,
     ) {
         val brand = @Composable {
