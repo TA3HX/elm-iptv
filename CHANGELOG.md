@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1
+
+- **Add cameras by address:** a new kind of list, "IP camera", takes a name and an `rtsp://` address per
+  camera; no IPTV account is needed and nothing is downloaded. The addresses stay on the device (and in
+  backups), logins are hidden on screen, and the picture comes straight from the camera. Also on Windows
+  and Linux.
+- **Settings:** a navy background with a soft blue glow and the emblem.
+
 ## 1.1.0
 
 - **IP cameras:** `rtsp://` links in an M3U list play like channels (picture and sound over TCP), also in
