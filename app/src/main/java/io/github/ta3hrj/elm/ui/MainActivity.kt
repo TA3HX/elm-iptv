@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
         // Not while the player is in front, so updates never compete with the stream for a connection.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // A recording Android did not let start in the background can start now.
+                launch { container.recordings.rescheduleAll() }
                 while (true) {
                     viewModel.refreshIfStale()
                     delay(30 * 60_000L)

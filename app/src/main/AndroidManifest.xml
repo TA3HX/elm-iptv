@@ -6,6 +6,9 @@
     <!-- Programme reminders -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Android 13+: planned recordings and reminders must fire on time, and only an exact alarm may start
+         a recording while the app is in the background. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Recordings -->
     <!-- Android 9–10 only: list backups in Downloads/ELM IPTV (later versions use the file picker). -->

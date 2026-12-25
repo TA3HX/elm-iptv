@@ -53,7 +53,7 @@ class StreamRecorder(
                     while (clock() < until && !isCancelled()) {
                         val read = input.read(buffer)
                         if (read < 0) break
-                        out.write(buffer, 0, read)
+                        save(out, buffer, read)
                         written += read
                         thisConnection += read
                         failures = 0
@@ -72,9 +72,20 @@ class StreamRecorder(
                 sleep(RETRY_DELAY_MS)
             } catch (e: UnsupportedStreamException) {
                 return Result(written, e.message)
+            } catch (e: WriteFailedException) {
+                return Result(written, writeFailedMessage())
             }
         }
         return Result(written, null)
+    }
+
+    /** Writes to the recording. A full or removed storage is not a stream fault: trying again would not help. */
+    private fun save(out: OutputStream, buffer: ByteArray, count: Int) {
+        try {
+            out.write(buffer, 0, count)
+        } catch (e: IOException) {
+            throw WriteFailedException(e)
+        }
     }
 
     private fun recordHls(
@@ -124,6 +135,7 @@ class StreamRecorder(
     }
 
     private class UnsupportedStreamException(message: String) : Exception(message)
+    private class WriteFailedException(cause: IOException) : Exception(cause)
 
     private data class Segment(val sequence: Long, val url: String)
     private data class MediaPlaylist(val segments: List<Segment>, val targetDurationMs: Long, val ended: Boolean)
@@ -184,11 +196,22 @@ class StreamRecorder(
         val request = Request.Builder().url(url).header("User-Agent", userAgent).build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            return response.body!!.byteStream().copyTo(out)
+            val input = response.body!!.byteStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) return total
+                save(out, buffer, read)
+                total += read
+            }
         }
     }
 
     companion object {
+        fun writeFailedMessage(): String =
+            tx("Kayıt dosyaya yazılamadı; depolama alanı dolu olabilir.", "Could not write the recording; the storage may be full.")
+
         private val BANDWIDTH = Regex("""BANDWIDTH=(\d+)""")
         private const val MAX_FAILURES = 5
         private const val RETRY_DELAY_MS = 3_000L

@@ -15,6 +15,15 @@ class RedactTest {
     }
 
     @Test
+    fun hidesLoginsInShortXtreamAddresses() {
+        assertEquals("http://host:8080/***/***/123.ts", Redact.text("http://host:8080/erhan/s3cret/123.ts"))
+        assertEquals("https://host/***/***/123", Redact.text("https://host/erhan/s3cret/123"))
+        assertEquals("GET http://h/***/***/9.m3u8?x=1 failed", Redact.text("GET http://h/erhan/s3cret/9.m3u8?x=1 failed"))
+        assertEquals("Failed: http://h/***/***/9.", Redact.text("Failed: http://h/erhan/s3cret/9."))
+        assertEquals("http://host/logos/tr/trt1.png", Redact.text("http://host/logos/tr/trt1.png"))
+    }
+
+    @Test
     fun hidesTokensAndHeadersButKeepsTheRestReadable() {
         val text = "java.io.IOException: GET http://h/x?token=abc123&q=1 failed; Authorization: Bearer abcdefghijkl12345"
         val out = Redact.text(text)

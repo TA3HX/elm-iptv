@@ -78,6 +78,19 @@ class StreamRecorderTest {
     }
 
     @Test
+    fun stopsAtOnceWhenTheStorageIsFull() {
+        for (path in listOf("/live.ts", "/master.m3u8")) {
+            fakeNow = 0
+            val full = object : java.io.OutputStream() {
+                override fun write(b: Int) = throw java.io.IOException("ENOSPC")
+            }
+            val result = recorder.record(server.url(path).toString(), "UA", full, until = 60_000, isCancelled = { false })
+            assertEquals(StreamRecorder.writeFailedMessage(), result.error)
+            assertEquals("no retries", 0L, fakeNow)
+        }
+    }
+
+    @Test
     fun stopsWhenCancelled() {
         val result = recorder.record(server.url("/live.ts").toString(), "UA", ByteArrayOutputStream(), until = Long.MAX_VALUE, isCancelled = { true })
         assertEquals(0, result.bytes)

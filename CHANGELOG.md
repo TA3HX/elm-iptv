@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Recordings:** planned recordings start on time in the background on Android 13 and later, and again after
+  a restart on Android 15; if Android refuses, a notification offers to start them. A full storage or
+  Android's daily background limit ends a recording cleanly instead of leaving it "running".
+- **Privacy:** logins in short stream addresses (`http://host/user/password/123`) are hidden in error logs too.
+
 ## 1.1.2
 
 - **Cameras:** when a camera refuses the user name or password, the player says so (RTSP 401) instead of
