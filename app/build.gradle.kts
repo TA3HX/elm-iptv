@@ -22,8 +22,8 @@ android {
         // API 23 (Android 6): required by Media3 1.11 and current AndroidX. Fire OS 6+ devices are API 25-30.
         minSdk = 23
         targetSdk = 35
-        versionCode = 56
-        versionName = "1.1.2"
+        versionCode = 57
+        versionName = "1.1.3"
         buildConfigField("String", "UPDATE_URL", "\"${updateUrl.replace("\"", "")}\"")
     }
 

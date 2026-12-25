@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.3
 
 - **Recordings:** planned recordings start on time in the background on Android 13 and later, and again after
   a restart on Android 15; if Android refuses, a notification offers to start them. A full storage or
