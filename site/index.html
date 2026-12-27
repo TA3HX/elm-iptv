@@ -56,6 +56,10 @@ h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;back
 .btn.primary{background:var(--grad);border-color:transparent;color:#06101f;box-shadow:0 10px 30px rgba(59,124,255,.35)}
 .btn.primary:hover{filter:brightness(1.07)}
 .btn svg{width:18px;height:18px}
+.pc{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:20px;color:var(--muted);font-size:15px}
+.pc .btn{padding:9px 18px;font-size:15px}
+.closing .pc{justify-content:center}
+.closing .meta{text-align:center}
 .meta{color:var(--soft);font-size:13px;margin-top:14px;min-height:1.6em}
 .meta a{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 
@@ -141,6 +145,7 @@ footer a{color:var(--muted)}
 @media (max-width:480px){
  .free .grid4{grid-template-columns:1fr}
  .lead{font-size:17px}
+ .pc>span{flex:0 0 100%}
 }
 </style>
 </head>
@@ -177,8 +182,12 @@ footer a{color:var(--muted)}
      </a>
      <a class="btn" href="#kurulum"><span lang="tr">Fire TV'ye nasıl kurulur?</span><span lang="en">Install on Fire TV</span></a>
     </div>
-    <div class="meta"><span id="meta"><span lang="tr">Sürüm @VERSION@ · Android 6+</span><span lang="en">Version @VERSION@ · Android 6+</span></span>
-     <br><span lang="tr">Bilgisayarda mı izliyorsunuz? <a href="https://github.com/TA3HX/elm-iptv/releases/latest">Windows ve Linux sürümü</a></span><span lang="en">On a computer? <a href="https://github.com/TA3HX/elm-iptv/releases/latest">Windows and Linux versions</a></span></div>
+    <div class="meta"><span id="meta"><span lang="tr">Sürüm @VERSION@ · Android 6+</span><span lang="en">Version @VERSION@ · Android 6+</span></span></div>
+    <div class="pc"><span lang="tr">Bilgisayar için:</span><span lang="en">For computers:</span>
+     <a class="btn" data-file="windows-x64.msi" href="https://github.com/TA3HX/elm-iptv/releases/download/v@VERSION@/ELM-IPTV-@VERSION@-windows-x64.msi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>Windows</a>
+     <a class="btn" data-file="x86_64.AppImage" href="https://github.com/TA3HX/elm-iptv/releases/download/v@VERSION@/ELM-IPTV-@VERSION@-x86_64.AppImage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>Linux</a>
+    </div>
+    <div class="meta"><span lang="tr">Windows 10/11 ve 64 bit Linux · yaklaşık 107 MB · <a href="https://www.videolan.org/vlc/">VLC 3</a> kurulu olmalı</span><span lang="en">Windows 10/11 and 64-bit Linux · about 107 MB · needs <a href="https://www.videolan.org/vlc/">VLC 3</a></span></div>
    </div>
    <div class="tv">
     <img lang="tr" src="img/home-tr.png" width="1920" height="1080" alt="ELM IPTV ana ekranı: kategoriler solda, kanallar sağda">
@@ -305,7 +314,7 @@ footer a{color:var(--muted)}
    <details><summary><span lang="tr">Hangi cihazlarda çalışır?</span><span lang="en">Which devices does it run on?</span></summary>
     <p><span lang="tr">Fire OS 6, 7 ve 8 kullanan Fire TV'lerde (Fire OS 6 ve 8 gerçek cihazda denendi), Android 6 ve üzeri Android TV ve Google TV cihazlarında, Android telefon ve tabletlerde. Vega OS kullanan yeni Fire TV'lerde (Fire TV Stick 4K Select ve sonrası) çalışmaz, çünkü bu cihazlara mağaza dışından uygulama kurulamıyor. Sizinkinin hangisi olduğunu Ayarlar → My Fire TV → Hakkında'da görebilirsiniz.</span><span lang="en">Fire TVs with Fire OS 6, 7 and 8 (tested on real Fire OS 6 and 8 devices), Android TV and Google TV devices with Android 6 or later, and Android phones and tablets. It doesn't run on newer Fire TVs with Vega OS (Fire TV Stick 4K Select and later), because they don't allow apps from outside the store. Settings → My Fire TV → About shows which one you have.</span></p></details>
    <details><summary><span lang="tr">Bilgisayarda çalışır mı?</span><span lang="en">Does it run on a computer?</span></summary>
-    <p><span lang="tr">Evet. Windows 10/11 ve 64 bit Linux sürümleri <a href="https://github.com/TA3HX/elm-iptv/releases/latest">GitHub sürüm sayfasında</a> (.msi ve .AppImage). Bilgisayarda VLC 3 kurulu olmalı.</span><span lang="en">Yes. Windows 10/11 and 64-bit Linux versions are on the <a href="https://github.com/TA3HX/elm-iptv/releases/latest">GitHub releases page</a> (.msi and .AppImage). VLC 3 needs to be installed.</span></p></details>
+    <p><span lang="tr">Evet. Windows 10/11 ve 64 bit Linux sürümlerini bu sayfadaki düğmelerden ya da <a href="https://github.com/TA3HX/elm-iptv/releases/latest">GitHub sürüm sayfasından</a> indirebilirsiniz (.msi ve .AppImage). Bilgisayarda VLC 3 kurulu olmalı.</span><span lang="en">Yes. Download the Windows 10/11 and 64-bit Linux versions with the buttons on this page or from the <a href="https://github.com/TA3HX/elm-iptv/releases/latest">GitHub releases page</a> (.msi and .AppImage). VLC 3 needs to be installed.</span></p></details>
    <details><summary><span lang="tr">Aynı hesabı birden çok cihazda kullanabilir miyim?</span><span lang="en">Can I use one account on several devices?</span></summary>
     <p><span lang="tr">Bu, sağlayıcınızın kaç bağlantıya izin verdiğine bağlı. Sınır dolunca sağlayıcı yayını keser. ELM IPTV o zaman diğer cihazı düşürmeye uğraşmaz; birkaç denemeden sonra durur ve nedenini ekrana yazar. Kanalı yeniden seçerseniz bir kez daha dener.</span><span lang="en">That depends on how many connections your provider allows. When the limit is reached the provider cuts the stream. ELM IPTV then doesn't try to push the other device off; it stops after a few tries and tells you why. Pick the channel again and it tries once more.</span></p></details>
    <details><summary><span lang="tr">Hesap bilgilerim nereye gidiyor?</span><span lang="en">Where do my account details go?</span></summary>
@@ -327,6 +336,11 @@ footer a{color:var(--muted)}
     </a>
     <a class="btn" href="#kurulum"><span lang="tr">Kurulum adımları</span><span lang="en">Install steps</span></a>
    </div>
+   <div class="pc"><span lang="tr">Bilgisayar için:</span><span lang="en">For computers:</span>
+    <a class="btn" data-file="windows-x64.msi" href="https://github.com/TA3HX/elm-iptv/releases/download/v@VERSION@/ELM-IPTV-@VERSION@-windows-x64.msi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>Windows</a>
+    <a class="btn" data-file="x86_64.AppImage" href="https://github.com/TA3HX/elm-iptv/releases/download/v@VERSION@/ELM-IPTV-@VERSION@-x86_64.AppImage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>Linux</a>
+   </div>
+   <div class="meta"><span lang="tr">Windows 10/11 ve 64 bit Linux · yaklaşık 107 MB · <a href="https://www.videolan.org/vlc/">VLC 3</a> kurulu olmalı</span><span lang="en">Windows 10/11 and 64-bit Linux · about 107 MB · needs <a href="https://www.videolan.org/vlc/">VLC 3</a></span></div>
    <div class="support">
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.5 1.1 4.3 2.4.8-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg>
     <p><span lang="tr">ELM IPTV işinize yaradıysa, geliştiricisine destek olmayı seçebilirsiniz. Tamamen size kalmış: destek olan da olmayan da aynı uygulamayı kullanır.</span><span lang="en">If ELM IPTV is useful to you, you can choose to support its developer. It's entirely up to you: everyone gets the same app either way.</span>
@@ -368,6 +382,9 @@ footer a{color:var(--muted)}
       var url = new URL(release.apk, location.href).href;
       document.getElementById('dl').href = url;
       document.getElementById('dl2').href = url;
+      document.querySelectorAll('a[data-file]').forEach(function (a) {
+        a.href = 'https://github.com/TA3HX/elm-iptv/releases/download/v' + release.version + '/ELM-IPTV-' + release.version + '-' + a.dataset.file;
+      });
       document.getElementById('meta').textContent = (tr ? 'Sürüm ' : 'Version ') + release.version + ' · ' + mb(release.size) + ' · Android 6+';
       document.getElementById('addr').textContent = url;
     }
