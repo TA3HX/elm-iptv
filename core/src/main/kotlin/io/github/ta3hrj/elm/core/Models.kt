@@ -92,6 +92,8 @@ data class MovieInfo(
     val rating: String?,
     val poster: String?,
     val backdrop: String?,
+    /** The Movie Database id, when the provider knows it. */
+    val tmdbId: Int? = null,
 )
 
 data class Episode(
@@ -115,6 +117,8 @@ data class SeriesInfo(
     val backdrop: String?,
     /** Episodes grouped by season number, in season order. */
     val seasons: Map<Int, List<Episode>>,
+    /** The Movie Database id, when the provider knows it. */
+    val tmdbId: Int? = null,
 )
 
 class PlaylistException(message: String, cause: Throwable? = null) : Exception(message, cause)

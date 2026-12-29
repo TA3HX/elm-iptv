@@ -133,6 +133,14 @@ class AppContainer(context: Context) {
 
     val backupTransfer = io.github.ta3hrj.elm.data.BackupTransfer(context.applicationContext, backup, appScope)
 
+    val onlineSubtitles = io.github.ta3hrj.elm.data.OnlineSubtitles(
+        service = BuildConfig.OPENSUBTITLES_KEY.takeIf { it.isNotEmpty() }?.let {
+            io.github.ta3hrj.elm.core.OpenSubtitles(http, it, "ELMIPTV v${BuildConfig.VERSION_NAME}")
+        },
+        dir = java.io.File(context.filesDir, "subtitles"),
+        prefs = prefs,
+    )
+
     val watchNext = WatchNext(context.applicationContext)
 
     val updater = io.github.ta3hrj.elm.data.AppUpdater(context.applicationContext, http, prefs)

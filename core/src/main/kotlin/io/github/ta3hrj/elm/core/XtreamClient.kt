@@ -120,6 +120,7 @@ class XtreamClient(
             rating = info.text("rating"),
             poster = info.text("movie_image", "cover_big"),
             backdrop = info.backdrop(),
+            tmdbId = info.tmdbId(),
         )
     }
 
@@ -159,6 +160,7 @@ class XtreamClient(
             poster = info.text("cover"),
             backdrop = info.backdrop(),
             seasons = episodes.groupBy { it.season }.toSortedMap().mapValues { (_, list) -> list.sortedBy { it.number } },
+            tmdbId = info.tmdbId(),
         )
     }
 
@@ -362,6 +364,8 @@ private fun JsonObject.string(key: String): String? = when (val value = this[key
 /** First non-blank string among [keys]. */
 private fun JsonObject.text(vararg keys: String): String? =
     keys.firstNotNullOfOrNull { key -> string(key)?.trim()?.takeIf { it.isNotEmpty() && it != "null" } }
+
+private fun JsonObject.tmdbId(): Int? = text("tmdb_id", "tmdb")?.toIntOrNull()?.takeIf { it > 0 }
 
 /** `backdrop_path` is usually an array of URLs, sometimes a single string. */
 private fun JsonObject.backdrop(): String? = when (val value = this["backdrop_path"]) {

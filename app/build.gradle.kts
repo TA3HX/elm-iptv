@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -13,6 +15,16 @@ val releaseKeystore = System.getenv("ELM_KEYSTORE_FILE")?.let { file(it) }?.take
 val updateUrl = System.getenv("ELM_UPDATE_URL").orEmpty().trim()
 require(updateUrl.isEmpty() || updateUrl.startsWith("https://")) { "ELM_UPDATE_URL must be an https:// address" }
 
+// Key for subtitle search on OpenSubtitles.com: from CI, or `opensubtitles.apiKey` in local.properties (not in
+// the repository). Without it the app has no online subtitles.
+val openSubtitlesKey = System.getenv("ELM_OPENSUBTITLES_KEY").orEmpty().trim().ifEmpty {
+    val file = rootProject.file("local.properties")
+    val properties = Properties()
+    if (file.isFile) file.inputStream().use(properties::load)
+    properties.getProperty("opensubtitles.apiKey").orEmpty().trim()
+}
+require(openSubtitlesKey.all { it.isLetterOrDigit() }) { "The OpenSubtitles key may only have letters and digits" }
+
 android {
     namespace = "io.github.ta3hrj.elm"
     compileSdk = 37
@@ -22,9 +34,10 @@ android {
         // API 23 (Android 6): required by Media3 1.11 and current AndroidX. Fire OS 6+ devices are API 25-30.
         minSdk = 23
         targetSdk = 35
-        versionCode = 57
-        versionName = "1.1.3"
+        versionCode = 58
+        versionName = "1.1.4"
         buildConfigField("String", "UPDATE_URL", "\"${updateUrl.replace("\"", "")}\"")
+        buildConfigField("String", "OPENSUBTITLES_KEY", "\"$openSubtitlesKey\"")
     }
 
     signingConfigs {

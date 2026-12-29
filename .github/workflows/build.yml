@@ -82,6 +82,7 @@ jobs:
           ELM_KEYSTORE_PASSWORD: ${{ secrets.ELM_KEYSTORE_PASSWORD }}
           ELM_KEY_ALIAS: ${{ secrets.ELM_KEY_ALIAS }}
           ELM_KEY_PASSWORD: ${{ secrets.ELM_KEY_PASSWORD }}
+          ELM_OPENSUBTITLES_KEY: ${{ secrets.ELM_OPENSUBTITLES_KEY }}
         run: ./gradlew :app:assembleRelease :app:assembleDebug --console=plain
 
       # Release builds are obfuscated; this file turns crash reports back into readable stack traces (retrace).

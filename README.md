@@ -181,6 +181,7 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
 - **Uyku zamanlayıcısı:** Menü (☰) → 15–120 dk; kapanmadan 1 dakika önce uyarı, herhangi bir tuş iptal eder
 - **Oynatma hızı** (film, bölüm, arşiv): 0,75x – 2x
 - **Altyazı görünümü:** boyut, renk ve arka plan (Ayarlar, önizlemeli)
+- **İnternetten altyazı (film, dizi):** oynatırken CC düğmesi ya da Menü → Altyazı → **İnternetten altyazı bul…**; OpenSubtitles.com'da önce uygulamanın dilinde arar, başka dil seçilebilir, ad düzeltilebilir. Zamanlama ileri geri kaydırılır, indirilen altyazı o film için saklanır. Hesapsız günlük indirme sınırı vardır; kendi ücretsiz OpenSubtitles hesabınızla artar (Ayarlar → Oynatma)
 - **Rehber saat kaydırma:** liste başına ±12 saat, 30 dakikalık adımlarla (Listeler → Rehber)
 - **Ayarları PIN ile koruma:** ebeveyn kilidi Ayarlar'dan kaldırılamasın diye
 - **Görünüm:** ikonlu menüler, odakta büyüyen ve parlayan kartlar, açılış ekranı, yüklenirken iskelet görünüm,
@@ -189,6 +190,7 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
 - **İlk açılış rehberi:** liste ekleme adımları, dil seçimi ve yedekten geri yükleme
 - Nötr User-Agent (`ExoPlayer (Linux; Android)`: uygulama adı ve sürüm göndermez; tarayıcı başlığı kullanmaz çünkü birçok panel tarayıcıları engeller); liste başına değiştirilebilir
 - Yalnızca kendi güncelleme sunucumuza (`latest.json` ve APK) `ELM-IPTV/sürüm (platform)` gönderilir, örn. `ELM-IPTV/1.1.2 (Fire TV)`; hangi sürümün kullanıldığını saymak için. Cihaz kimliği, liste veya kanal bilgisi gönderilmez
+- İnternetten altyazı yalnızca siz arayınca çalışır: OpenSubtitles.com'a film veya dizi adı, yıl ya da TMDB numarası, bölüm ve dil gider (hesap girdiyseniz giriş bilgisi de). Liste, sağlayıcı ve yayın adresi gitmez
 - **TV rehberi (EPG)**
   - Kaynak: Xtream'de `xmltv.php`, M3U'da `url-tvg` / `x-tvg-url` başlığı otomatik kullanılır; liste başına kendi
     XMLTV adres(ler)inizi de girebilirsiniz (`.xml` ve `.xml.gz`)
@@ -337,6 +339,7 @@ depoya asla eklenmez.
 | `ELM_KEYSTORE_PASSWORD` | Anahtar deposu şifresi |
 | `ELM_KEY_ALIAS` | `elm` |
 | `ELM_KEY_PASSWORD` | Anahtar şifresi (PKCS12 depolarda depo şifresiyle aynı) |
+| `ELM_OPENSUBTITLES_KEY` | İsteğe bağlı: OpenSubtitles.com API anahtarı. Yoksa internetten altyazı arama görünmez. Yerelde `local.properties` içinde `opensubtitles.apiKey=…` |
 
 **Anahtarın ve şifrenin yedeğini güvenli bir yerde saklayın.** Kaybolursa mevcut kurulumlar güncellenemez.
 

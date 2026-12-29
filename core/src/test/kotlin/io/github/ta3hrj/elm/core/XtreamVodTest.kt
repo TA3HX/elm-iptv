@@ -33,8 +33,8 @@ class XtreamVodTest {
                         {"num":1,"name":"Film A","stream_id":11,"stream_icon":"","rating":"0","category_id":"1","container_extension":"mp4"}]"""
                     "get_series_categories" -> """[{"category_id":"5","category_name":"Yerli Dizi"}]"""
                     "get_series" -> """[{"num":1,"name":"Dizi X","series_id":77,"cover":"http://p/x.jpg","category_id":"5","releaseDate":"2021-03-01","rating":"8"}]"""
-                    "get_vod_info" -> """{"info":{"plot":"Konu","cast":"Oyuncu","genre":"Aksiyon","duration":"01:45:00","backdrop_path":["http://p/bd.jpg"]},"movie_data":{"stream_id":11}}"""
-                    "get_series_info" -> """{"info":{"plot":"Dizi konusu","backdrop_path":"http://p/sbd.jpg"},
+                    "get_vod_info" -> """{"info":{"plot":"Konu","cast":"Oyuncu","genre":"Aksiyon","duration":"01:45:00","tmdb_id":"603","backdrop_path":["http://p/bd.jpg"]},"movie_data":{"stream_id":11}}"""
+                    "get_series_info" -> """{"info":{"plot":"Dizi konusu","tmdb":1399,"backdrop_path":"http://p/sbd.jpg"},
                         "episodes":{"2":[{"id":"902","episode_num":"1","title":"S2B1","container_extension":"mp4","season":2}],
                                     "1":[{"id":"802","episode_num":2,"title":"S1B2","container_extension":"mkv","season":1,"info":{"plot":"P2"}},
                                          {"id":"801","episode_num":1,"title":"S1B1","container_extension":"mkv","season":1}]}}"""
@@ -54,6 +54,12 @@ class XtreamVodTest {
     @Test
     fun accountReportsServerTimezone() = runBlocking {
         assertEquals("Europe/Istanbul", client().account().serverTimezone)
+    }
+
+    @Test
+    fun readsTheMovieDatabaseId() = runBlocking {
+        assertEquals(603, client().movieInfo("11").tmdbId)
+        assertEquals(1399, client().seriesInfo("77").tmdbId)
     }
 
     @Test

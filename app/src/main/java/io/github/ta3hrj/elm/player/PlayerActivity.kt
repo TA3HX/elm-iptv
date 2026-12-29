@@ -39,9 +39,20 @@ import io.github.ta3hrj.elm.data.VodRepository
 import io.github.ta3hrj.elm.ui.timeRange
 import io.github.ta3hrj.elm.core.Catchup
 import io.github.ta3hrj.elm.core.Lang
+import io.github.ta3hrj.elm.core.OnlineSubtitle
+import io.github.ta3hrj.elm.core.SubtitleException
+import io.github.ta3hrj.elm.core.SubtitleQuery
+import io.github.ta3hrj.elm.core.SubtitleText
+import io.github.ta3hrj.elm.data.SavedSubtitle
+import io.github.ta3hrj.elm.ui.SubtitleAccountDialog
+import io.github.ta3hrj.elm.ui.SubtitleTimingDialog
+import io.github.ta3hrj.elm.ui.TextInputDialog
 import io.github.ta3hrj.elm.core.tx
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material.icons.Icons
 import io.github.ta3hrj.elm.data.AppSettings
 import androidx.compose.material.icons.filled.GraphicEq
@@ -54,6 +65,10 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Timer
@@ -122,11 +137,11 @@ class PlayerActivity : ComponentActivity() {
     private var previousChannel: ChannelEntity? = null
 
     /** The options menu (and its sub-menus) on screen, drawn with Compose like the rest of the app. */
-    private data class PlayerMenu(val title: String, val subtitle: String?, val options: List<DialogOption>)
+    private data class PlayerMenu(val title: String, val subtitle: String?, val options: List<DialogOption>, val focusOn: Int = 0)
     private var menu by mutableStateOf<PlayerMenu?>(null)
 
-    private fun showMenu(title: String, options: List<DialogOption>, subtitle: String? = null) {
-        menu = PlayerMenu(title, subtitle, options)
+    private fun showMenu(title: String, options: List<DialogOption>, subtitle: String? = null, focusOn: Int = 0) {
+        menu = PlayerMenu(title, subtitle, options, focusOn)
     }
 
     /** The list the channels came from, so the channel list opens on it. */
@@ -173,7 +188,13 @@ class PlayerActivity : ComponentActivity() {
             playerView.controllerShowTimeoutMs = 4_000
             playerView.setShowNextButton(false)
             playerView.setShowPreviousButton(false)
-            playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controlsShown = it == View.VISIBLE })
+            useOwnMenus()
+            playerView.setControllerVisibilityListener(
+                PlayerView.ControllerVisibilityListener {
+                    controlsShown = it == View.VISIBLE
+                    keepSubtitleButton()
+                },
+            )
             playerView.isFocusable = true
             playerView.requestFocus()
             lifecycleScope.launch {
@@ -311,14 +332,52 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The gear opens our options menu (its own has only speed and sound), and the subtitle button, which the
+     * player shows greyed out when a film has none, opens our subtitle list.
+     */
+    private fun useOwnMenus() {
+        playerView.setShowSubtitleButton(true)
+        val settings = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_settings)
+        val subtitles = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_subtitle)
+        settings?.setOnClickListener { showOptions() }
+        subtitles?.setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) }
+        // The player's own focus mark is almost invisible on its dark bar.
+        listOfNotNull(settings, subtitles).forEach { button ->
+            button.background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), rounded(0xFF2F6FED.toInt()))
+                addState(intArrayOf(android.R.attr.state_pressed), rounded(0x552F6FED))
+            }
+        }
+    }
+
+    /** Keys the film controls left unused. The rest must stay unused, or the focus cannot move between the buttons. */
+    private fun onMediaKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            // Skipping goes on while play/pause has the focus; elsewhere left/right move between the buttons.
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val focused = currentFocus
+                if (focused !== playerView && focused?.id != androidx.media3.ui.R.id.exo_play_pause) return super.onKeyDown(keyCode, event)
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) player?.seekBack() else player?.seekForward()
+                playerView.showController()
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> player?.seekBack()
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> player?.seekForward()
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY -> togglePause()
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return true
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (media != null) return onMediaKeyDown(keyCode, event)
         // The open channel list handles its own keys; nothing may switch channels behind it. Back still closes it.
         if (panelOpen && keyCode != KeyEvent.KEYCODE_BACK) return true
-        if (media == null && keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+        if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
             onDigit(keyCode - KeyEvent.KEYCODE_0)
             return true
         }
-        if (media == null && keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
+        if (keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
             onDigit(keyCode - KeyEvent.KEYCODE_NUMPAD_0)
             return true
         }
@@ -448,9 +507,13 @@ class PlayerActivity : ComponentActivity() {
             items += DialogOption(tx("Ses: ", "Audio: ") + (audio.firstOrNull { it.selected }?.label ?: "—"), Icons.Filled.Audiotrack) { chooseTrack(C.TRACK_TYPE_AUDIO) }
         }
         val text = tracksOf(exo, C.TRACK_TYPE_TEXT)
-        if (text.isNotEmpty()) {
-            val current = text.firstOrNull { it.selected }?.label ?: tx("Kapalı", "Off")
+        if (text.isNotEmpty() || canSearchSubtitles) {
+            val current = onlineSubtitle?.takeIf { it.enabled }?.let { subtitleLanguageName(it.language, Lang.locale) }
+                ?: text.firstOrNull { it.selected }?.label ?: tx("Kapalı", "Off")
             items += DialogOption(tx("Altyazı: ", "Subtitles: ") + current, Icons.Filled.Subtitles) { chooseTrack(C.TRACK_TYPE_TEXT) }
+        } else if (media != null) {
+            // Said out loud: a missing line looks like a missing feature.
+            items += DialogOption(tx("Altyazı: bu yayında yok", "Subtitles: none in this stream"), Icons.Filled.Subtitles) {}
         }
         if (media != null) {
             items += DialogOption(tx("Hız: ", "Speed: ") + speedLabel(exo.playbackParameters.speed), Icons.Filled.Speed) { chooseSpeed() }
@@ -545,6 +608,7 @@ class PlayerActivity : ComponentActivity() {
         val exo = player ?: return
         val tracks = tracksOf(exo, type)
         val select = { track: TrackChoice? ->
+            if (type == C.TRACK_TYPE_TEXT) enableOnlineSubtitle(false)
             val builder = exo.trackSelectionParameters.buildUpon()
             if (track == null) {
                 builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -554,11 +618,261 @@ class PlayerActivity : ComponentActivity() {
             }
             exo.trackSelectionParameters = builder.build()
         }
+        val online = type == C.TRACK_TYPE_TEXT && onlineSubtitle?.enabled == true
         val options = buildList {
-            if (type == C.TRACK_TYPE_TEXT) add(DialogOption(tx("Kapalı", "Off"), selected = tracks.none { it.selected }) { select(null) })
-            tracks.forEach { track -> add(DialogOption(track.label, selected = track.selected) { select(track) }) }
+            if (type == C.TRACK_TYPE_TEXT) add(DialogOption(tx("Kapalı", "Off"), selected = !online && tracks.none { it.selected }) { select(null) })
+            tracks.forEach { track -> add(DialogOption(track.label, selected = track.selected && !online) { select(track) }) }
+            if (type == C.TRACK_TYPE_TEXT) addAll(onlineSubtitleOptions())
         }
         showMenu(if (type == C.TRACK_TYPE_AUDIO) tx("Ses", "Audio") else tx("Altyazı", "Subtitles"), options)
+    }
+
+    // ---- Subtitles from the internet (films, episodes, archive) ---------------------------------
+
+    private val subtitleOverlay by lazy { OnlineSubtitleOverlay(this, playerView).also { styleSubtitles(it.view) } }
+    /** The downloaded subtitle of [media]; null when there is none. */
+    private var onlineSubtitle: SavedSubtitle? = null
+    /** The film [onlineSubtitle] was looked up for. */
+    private var subtitleMediaKey: String? = null
+    private var subtitleJob: Job? = null
+    private var timingOpen by mutableStateOf(false)
+    private var renameSearch by mutableStateOf<Pair<SubtitleQuery, String>?>(null)
+    /** Set while asking for an OpenSubtitles login: what to do once signed in. */
+    private var afterLogin by mutableStateOf<(() -> Unit)?>(null)
+
+    private val canSearchSubtitles: Boolean get() = media != null && container.onlineSubtitles.available
+
+    private val subtitleTick = object : Runnable {
+        override fun run() {
+            val exo = player ?: return
+            subtitleOverlay.update(exo.currentPosition)
+            handler.postDelayed(this, SUBTITLE_TICK_MS)
+        }
+    }
+
+    private fun subtitleKey(request: MediaRequest) = "${request.playlistId}|${request.progressKey ?: request.url}"
+
+    /** Brings back the subtitle downloaded earlier for this film; called whenever playback (re)starts. */
+    private fun restoreOnlineSubtitle(request: MediaRequest) {
+        if (!canSearchSubtitles) return
+        val key = subtitleKey(request)
+        if (key == subtitleMediaKey) {
+            showOnlineSubtitle()
+            return
+        }
+        subtitleMediaKey = key
+        onlineSubtitle = null
+        subtitleJob?.cancel()
+        showOnlineSubtitle()
+        lifecycleScope.launch {
+            val saved = container.onlineSubtitles.saved(key) ?: return@launch
+            // A new choice made in the meantime wins.
+            if (subtitleMediaKey != key || onlineSubtitle != null) return@launch
+            val text = withContext(Dispatchers.Default) { SubtitleText.parse(saved.text) }
+            if (subtitleMediaKey != key || onlineSubtitle != null) return@launch
+            subtitleOverlay.text = text
+            onlineSubtitle = saved
+            showOnlineSubtitle()
+        }
+    }
+
+    /** Starts or stops drawing, to match [onlineSubtitle]. */
+    private fun showOnlineSubtitle() {
+        handler.removeCallbacks(subtitleTick)
+        val current = onlineSubtitle
+        if (current == null) subtitleOverlay.text = null
+        val on = current?.enabled == true
+        subtitleOverlay.view.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) return
+        subtitleOverlay.offsetMs = current.offsetMs
+        // Never two subtitles on top of each other.
+        player?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
+        handler.post(subtitleTick)
+    }
+
+    private fun changeOnlineSubtitle(changed: SavedSubtitle) {
+        if (changed == onlineSubtitle) return
+        onlineSubtitle = changed
+        showOnlineSubtitle()
+        val key = subtitleMediaKey ?: return
+        container.appScope.launch { container.onlineSubtitles.save(key, changed) }
+    }
+
+    private fun enableOnlineSubtitle(on: Boolean) {
+        onlineSubtitle?.let { changeOnlineSubtitle(it.copy(enabled = on)) }
+    }
+
+    private fun onlineSubtitleOptions(): List<DialogOption> {
+        if (!canSearchSubtitles) return emptyList()
+        val request = media ?: return emptyList()
+        return buildList {
+            onlineSubtitle?.let { current ->
+                add(DialogOption("${subtitleLanguageName(current.language, Lang.locale)} · ${current.label}", selected = current.enabled) { enableOnlineSubtitle(true) })
+                if (current.enabled) {
+                    val offset = subtitleOffsetLabel(current.offsetMs, Lang.locale)
+                    add(DialogOption(tx("Altyazı zamanlaması: $offset sn", "Subtitle timing: $offset s"), Icons.Filled.Timer) {
+                        // The controls darken the picture, and with it the text to be timed.
+                        playerView.hideController()
+                        timingOpen = true
+                    })
+                }
+            }
+            add(
+                DialogOption(tx("İnternetten altyazı bul…", "Find subtitles online…"), Icons.Filled.Search) {
+                    findSubtitles(SubtitleQuery.of(request.title, request.subtitle), if (Lang.english) "en" else "tr", lookUpId = true)
+                },
+            )
+        }
+    }
+
+    /** [lookUpId]: ask the provider for the film's database id first; not for a name the user typed. */
+    private fun findSubtitles(query: SubtitleQuery, language: String, lookUpId: Boolean = false) {
+        val request = media ?: return
+        val languageName = subtitleLanguageName(language, Lang.locale)
+        subtitleJob?.cancel()
+        subtitleJob = lifecycleScope.launch {
+            showNote(tx("$languageName altyazı aranıyor…", "Looking for $languageName subtitles…"), 30_000)
+            try {
+                val full = if (lookUpId) query.copy(tmdbId = databaseId(request)) else query
+                val found = container.onlineSubtitles.search(full, language, player?.videoFormat?.frameRate ?: 0f)
+                hideNote()
+                showResults(full, language, languageName, found)
+            } catch (e: SubtitleException) {
+                showNote(e.message.orEmpty(), 5_000)
+            }
+        }
+    }
+
+    /** The provider's film details often carry the exact database id, which beats searching by name. */
+    private suspend fun databaseId(request: MediaRequest): Int? = withTimeoutOrNull(6_000) {
+        runCatchingCancellable {
+            val playlist = playlist ?: return@runCatchingCancellable null
+            if (request.seriesItemId > 0) {
+                container.vod.item(request.seriesItemId)?.let { container.vod.seriesInfo(playlist, it).tmdbId }
+            } else {
+                request.progressKey?.takeIf { it.startsWith("movie:") }?.let { container.vod.movieDatabaseId(playlist, it.removePrefix("movie:")) }
+            }
+        }
+    }
+
+    private fun showResults(query: SubtitleQuery, language: String, languageName: String, found: List<OnlineSubtitle>) {
+        val options = buildList {
+            add(DialogOption(tx("Başka dil…", "Another language…"), Icons.Filled.Language) { chooseSubtitleLanguage(query, language) })
+            add(DialogOption(tx("Aranan adı değiştir…", "Change the name…"), Icons.Filled.Edit) { renameSearch = query to language })
+            found.take(MAX_SUBTITLE_RESULTS).forEach { subtitle -> add(DialogOption(resultLabel(subtitle)) { useSubtitle(subtitle, language) }) }
+        }
+        showMenu(
+            if (found.isEmpty()) tx("$languageName altyazı bulunamadı", "No $languageName subtitles found") else tx("$languageName altyazılar", "$languageName subtitles"),
+            options,
+            "${query.label} · OpenSubtitles.com",
+            // Straight on the best match; the other two are one step up.
+            focusOn = if (found.isEmpty()) 0 else 2,
+        )
+    }
+
+    private fun resultLabel(subtitle: OnlineSubtitle): String = listOfNotNull(
+        subtitle.release.take(90),
+        listOfNotNull(
+            subtitle.feature.take(60).ifEmpty { null },
+            tx("${subtitle.downloads} indirme", "${subtitle.downloads} downloads"),
+            tx("işitme engelliler", "hearing impaired").takeIf { subtitle.hearingImpaired },
+            tx("makine çevirisi", "machine translated").takeIf { subtitle.machineTranslated },
+            tx("yalnızca yabancı konuşmalar", "foreign speech only").takeIf { subtitle.foreignPartsOnly },
+        ).joinToString(" · "),
+    ).joinToString("\n")
+
+    private fun chooseSubtitleLanguage(query: SubtitleQuery, current: String) {
+        showMenu(
+            tx("Altyazı dili", "Subtitle language"),
+            subtitleLanguages(if (Lang.english) "en" else "tr", Lang.locale).map { (code, name) ->
+                DialogOption(name, selected = code == current) { findSubtitles(query, code) }
+            },
+        )
+    }
+
+    private fun useSubtitle(subtitle: OnlineSubtitle, language: String) {
+        val key = subtitleMediaKey ?: return
+        subtitleJob?.cancel()
+        subtitleJob = lifecycleScope.launch {
+            showNote(tx("Altyazı indiriliyor…", "Downloading subtitles…"), 30_000)
+            try {
+                val download = container.onlineSubtitles.download(subtitle.fileId)
+                val text = withContext(Dispatchers.Default) { SubtitleText.parse(download.text) }
+                if (text.cues.isEmpty()) {
+                    showNote(tx("Bu altyazı dosyası okunamadı, başka birini seçin.", "This subtitle file could not be read, choose another."), 5_000)
+                    return@launch
+                }
+                if (subtitleMediaKey != key) return@launch
+                subtitleOverlay.text = text
+                changeOnlineSubtitle(SavedSubtitle(language, subtitle.release.take(90), download.text))
+                val left = download.remaining?.let { tx("\nBugün kalan indirme: $it", "\nDownloads left today: $it") }.orEmpty()
+                showNote(tx("Altyazı yüklendi.", "Subtitles loaded.") + left, 3_000)
+            } catch (e: SubtitleException) {
+                if (e.reason == SubtitleException.Reason.QUOTA || e.reason == SubtitleException.Reason.LOGIN) {
+                    hideNote()
+                    offerLogin(e.message.orEmpty()) { useSubtitle(subtitle, language) }
+                } else {
+                    showNote(e.message.orEmpty(), 5_000)
+                }
+            }
+        }
+    }
+
+    private fun offerLogin(reason: String, retry: () -> Unit) {
+        val signedIn = container.onlineSubtitles.user.value != null
+        showMenu(
+            tx("Altyazı indirilemedi", "Subtitles not downloaded"),
+            listOf(
+                DialogOption(if (signedIn) tx("Başka hesapla giriş yap…", "Use another account…") else tx("OpenSubtitles hesabıyla giriş yap…", "Sign in to OpenSubtitles…"), Icons.Filled.Person) { afterLogin = retry },
+            ),
+            if (signedIn) reason else reason + "\n" + tx("Kendi ücretsiz hesabınızla devam edebilirsiniz.", "You can go on with your own free account."),
+        )
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun SubtitleDialogs() {
+        if (timingOpen) {
+            SubtitleTimingDialog(
+                initialMs = onlineSubtitle?.offsetMs ?: 0L,
+                label = { subtitleOffsetLabel(it, Lang.locale) },
+                onChange = { ms -> onlineSubtitle?.let { changeOnlineSubtitle(it.copy(offsetMs = ms)) } },
+                onDismiss = { timingOpen = false },
+            )
+        }
+        renameSearch?.let { (query, language) ->
+            TextInputDialog(
+                title = tx("Film veya dizi adı", "Film or series name"),
+                initial = query.name,
+                confirmLabel = tx("Ara", "Search"),
+                // The year and the id belonged to the old name.
+                onSubmit = { name -> findSubtitles(query.copy(name = name.trim(), year = null, tmdbId = null), language) },
+                onDismiss = { renameSearch = null },
+                maxLength = 100,
+            )
+        }
+        afterLogin?.let { retry -> SubtitleAccountDialog(onDone = retry, onDismiss = { afterLogin = null }) }
+    }
+
+    /** The player greys its subtitle button out for films without subtitles, but ours can still find some. */
+    private fun keepSubtitleButton() {
+        if (!canSearchSubtitles) return
+        handler.post {
+            playerView.findViewById<View>(androidx.media3.ui.R.id.exo_subtitle)?.apply {
+                isEnabled = true
+                alpha = 1f
+            }
+        }
+    }
+
+    private fun showNote(text: String, forMs: Long) {
+        showStatus(text)
+        handler.removeCallbacks(hideStatus)
+        handler.postDelayed(hideStatus, forMs)
+    }
+
+    private fun hideNote() {
+        handler.removeCallbacks(hideStatus)
+        statusText.visibility = View.GONE
     }
 
     // ---- Playback speed (films, episodes, archive) ---------------------------------------------
@@ -1001,6 +1315,7 @@ class PlayerActivity : ComponentActivity() {
         exo.prepare()
         exo.playWhenReady = true
         if (mediaPosition > 0) exo.seekTo(mediaPosition)
+        restoreOnlineSubtitle(request)
 
         infoNumber.text = request.subtitle
         infoName.text = request.title
@@ -1157,6 +1472,7 @@ class PlayerActivity : ComponentActivity() {
     private val playerListener = object : Player.Listener {
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
             if (infoPanel.visibility == View.VISIBLE) updateBadges()
+            keepSubtitleButton()
         }
 
         // Some streams only reveal the picture size once the first frame is decoded.
@@ -1431,8 +1747,12 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun applySubtitleStyle() {
+        playerView.subtitleView?.let(::styleSubtitles)
+    }
+
+    private fun styleSubtitles(view: SubtitleView) {
         val style = container.settings.subtitleStyle.value
-        playerView.subtitleView?.apply {
+        view.apply {
             setApplyEmbeddedStyles(false)
             setApplyEmbeddedFontSizes(false)
             setStyle(
@@ -1635,9 +1955,10 @@ class PlayerActivity : ComponentActivity() {
                         }
                         menu?.let { current ->
                             key(current) {
-                                OptionsDialog(current.title, current.subtitle, current.options, onDismiss = { if (menu === current) menu = null })
+                                OptionsDialog(current.title, current.subtitle, current.options, current.focusOn, onDismiss = { if (menu === current) menu = null })
                             }
                         }
+                        SubtitleDialogs()
                     }
                 }
             },
@@ -1939,6 +2260,8 @@ class PlayerActivity : ComponentActivity() {
         internal const val EXTRA_POSTER = "poster"
         internal const val EXTRA_PRIVATE = "private"
         private const val NEXT_EPISODE_COUNTDOWN_S = 10
+        private const val SUBTITLE_TICK_MS = 100L
+        private const val MAX_SUBTITLE_RESULTS = 25
 
 
         private fun readQuery(intent: Intent): ChannelQuery {
@@ -1955,6 +2278,15 @@ class PlayerActivity : ComponentActivity() {
 
         private fun isHls(url: String): Boolean = isHlsUrl(url)
     }
+}
+
+/** Null when [block] fails; a cancelled coroutine stays cancelled. */
+private inline fun <T> runCatchingCancellable(block: () -> T?): T? = try {
+    block()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
 }
 
 /** A single seekable item to play instead of the live channel list. */

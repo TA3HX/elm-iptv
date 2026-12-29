@@ -78,9 +78,9 @@ data class DialogOption(
 )
 
 @Composable
-fun OptionsDialog(title: String, subtitle: String? = null, options: List<DialogOption>, onDismiss: () -> Unit) {
+fun OptionsDialog(title: String, subtitle: String? = null, options: List<DialogOption>, focusOn: Int = 0, onDismiss: () -> Unit) {
     val first = remember { FocusRequester() }
-    val initial = options.indexOfFirst { it.selected }.coerceAtLeast(0)
+    val initial = options.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: focusOn
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.width(460.dp).clip(RoundedCornerShape(14.dp)).background(DialogBackground).padding(24.dp).ignoreHeldConfirm(),
@@ -90,7 +90,8 @@ fun OptionsDialog(title: String, subtitle: String? = null, options: List<DialogO
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DialogMuted) }
             Spacer(Modifier.height(4.dp))
             Column(
-                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                // Takes what is left on low screens, so the button below keeps its height.
+                Modifier.weight(1f, fill = false).heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 options.forEachIndexed { index, option ->
@@ -234,6 +235,7 @@ fun TextInputDialog(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit,
     subtitle: String? = null,
+    maxLength: Int = 40,
 ) {
     var text by remember { mutableStateOf(initial) }
     val field = remember { FocusRequester() }
@@ -246,7 +248,7 @@ fun TextInputDialog(
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DialogMuted) }
             TvTextField(
                 value = text,
-                onValueChange = { text = it.take(40) },
+                onValueChange = { text = it.take(maxLength) },
                 onImeAction = { if (text.isNotBlank()) { onDismiss(); onSubmit(text) } },
                 focusRequester = field,
                 modifier = Modifier.fillMaxWidth(),

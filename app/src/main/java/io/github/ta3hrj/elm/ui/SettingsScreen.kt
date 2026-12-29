@@ -29,6 +29,7 @@ import io.github.ta3hrj.elm.ui.touch.Button
 import androidx.tv.material3.MaterialTheme
 import io.github.ta3hrj.elm.ui.touch.OutlinedButton
 import androidx.tv.material3.Text
+import io.github.ta3hrj.elm.container
 import io.github.ta3hrj.elm.core.Lang
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.data.FlagScopes
@@ -115,6 +116,11 @@ fun SettingsScreen(
     val update by viewModel.update.collectAsStateWithLifecycle()
     val homePreview by viewModel.homePreview.collectAsStateWithLifecycle()
     val audioProfile by viewModel.audioProfile.collectAsStateWithLifecycle()
+
+    val onlineSubtitles = androidx.compose.ui.platform.LocalContext.current.container.onlineSubtitles
+    val subtitleUser by onlineSubtitles.user.collectAsStateWithLifecycle()
+    var subtitleLogin by remember { mutableStateOf(false) }
+    if (subtitleLogin) SubtitleAccountDialog(onDone = {}, onDismiss = { subtitleLogin = false })
 
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(SettingsSection.Accounts) }
     var step by remember { mutableStateOf(PinStep.None) }
@@ -401,6 +407,20 @@ fun SettingsScreen(
             }
         }
         item { SubtitlePreview(subtitle) }
+        if (onlineSubtitles.available) {
+            item {
+                SettingRow(
+                    tx("İnternetten altyazı", "Online subtitles"),
+                    subtitleUser?.let { tx("OpenSubtitles hesabı: $it", "OpenSubtitles account: $it") }
+                        ?: tx("Film oynarken altyazı menüsünden aranır. Hesapsız günde birkaç altyazı iner; ücretsiz OpenSubtitles hesabı bu hakkı artırır.",
+                            "Search from the subtitle menu while a film plays. A few downloads a day work without an account; a free OpenSubtitles account allows more."),
+                ) {
+                    Button(onClick = { if (subtitleUser != null) onlineSubtitles.signOut() else subtitleLogin = true }) {
+                        Text(if (subtitleUser != null) tx("Çıkış yap", "Sign out") else tx("Giriş yap", "Sign in"))
+                    }
+                }
+            }
+        }
         }
         if (section == SettingsSection.Parental) {
         item { SectionTitle(tx("Ebeveyn kilidi", "Parental lock")) }

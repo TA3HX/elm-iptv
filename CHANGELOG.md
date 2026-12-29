@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.4
+
+- **Subtitles from the internet (Android):** while a film or episode plays, the CC button or Menu → Subtitles
+  searches OpenSubtitles.com, first in the app's language; other languages and another name can be chosen.
+  Subtitles can be shifted in time while watching and are kept for that film. A few downloads a day work
+  without an account; signing in with your own free account allows more. Only the title, year or TMDB number,
+  episode and language are sent, and only when you search.
+- **Film player:** up and down on the remote reach the subtitle and settings buttons again. The gear opens the
+  full menu (audio, subtitles, speed, picture, external player), also on remotes without a menu key.
+
 ## 1.1.3
 
 - **Recordings:** planned recordings start on time in the background on Android 13 and later, and again after

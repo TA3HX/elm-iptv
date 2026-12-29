@@ -154,6 +154,10 @@ class VodRepository(
     suspend fun movieInfo(playlist: PlaylistEntity, item: VodItemEntity): MovieInfo? =
         if (item.streamUrl != null) null else client(playlist).movieInfo(item.providerId)
 
+    /** The Movie Database id of an Xtream film; null when the provider does not tell it. */
+    suspend fun movieDatabaseId(playlist: PlaylistEntity, providerId: String): Int? =
+        if (playlist.type == PlaylistType.XTREAM) client(playlist).movieInfo(providerId).tmdbId else null
+
     suspend fun seriesInfo(playlist: PlaylistEntity, item: VodItemEntity): SeriesInfo {
         val key = "${playlist.id}:${item.providerId}"
         seriesCache[key]?.let { return it }
