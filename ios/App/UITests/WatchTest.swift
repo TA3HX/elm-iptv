@@ -68,14 +68,25 @@ final class WatchTest: XCTestCase {
         sleep(3)
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         picture("5 full screen")
+        // The phone is turned too: touches are sent by the way the phone is held, not by the way the app is drawn.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
         tapControl("Close")
         // Back in the category that was open, not at the start.
-        XCTAssertTrue(element("Test HLS").waitForExistence(timeout: 10))
+        let back = element("Test HLS").waitForExistence(timeout: 10)
+        sleep(1)
+        picture("6 closed")
+        if !back { print(app.debugDescription) }
+        XCTAssertTrue(back, "The channel did not close")
+        XCTAssertFalse(element("Video").exists)
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
+        XCUIDevice.shared.orientation = .portrait
 
         // The list is still there after a restart.
         app.terminate()
         app.launch()
         XCTAssertTrue(element("Recently watched").waitForExistence(timeout: 20))
-        picture("6 after a restart")
+        picture("7 after a restart")
     }
 }
