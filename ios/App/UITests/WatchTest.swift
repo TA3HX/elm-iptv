@@ -23,6 +23,14 @@ final class WatchTest: XCTestCase {
         e.tap()
     }
 
+    /// The player's buttons hide by themselves after 4 seconds: waits for that, then brings them back to have the full time.
+    private func tapControl(_ label: String) {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element("Close"))
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, "The buttons did not hide")
+        element("Video").tap()
+        tap(label, wait: 3)
+    }
+
     private func picture(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
@@ -51,17 +59,16 @@ final class WatchTest: XCTestCase {
             picture("4 \(channel)")
             if !playing { print(app.debugDescription) }
             XCTAssertTrue(playing, "\(channel) did not play")
-            tap("Close")
+            tapControl("Close")
         }
 
         tap("Test TS")
         XCTAssertTrue(element("Pause").waitForExistence(timeout: 40))
-        tap("Full screen")
+        tapControl("Full screen")
         sleep(3)
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         picture("5 full screen")
-        if !element("Close").exists { element("Video").tap() }
-        tap("Close")
+        tapControl("Close")
         // Back in the category that was open, not at the start.
         XCTAssertTrue(element("Test HLS").waitForExistence(timeout: 10))
 
