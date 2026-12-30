@@ -11,43 +11,57 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,9 +73,10 @@ import io.github.ta3hrj.elm.mobile.AppModel
 import io.github.ta3hrj.elm.mobile.Playback
 import io.github.ta3hrj.elm.mobile.Track
 import io.github.ta3hrj.elm.mobile.Watching
+import io.github.ta3hrj.elm.mobile.episodeMark
 import kotlinx.coroutines.delay
 
-/** Upright: the picture above, the channel list below. Sideways: the picture alone. */
+/** Upright: the picture above, the channels, guide or subtitles below. Sideways: the picture alone. */
 @Composable
 fun PlayerScreen(model: AppModel, watching: Watching, rotate: (Boolean) -> Unit) {
     // One video surface that moves between the two layouts, so turning the phone does not restart the picture.
@@ -73,12 +88,42 @@ fun PlayerScreen(model: AppModel, watching: Watching, rotate: (Boolean) -> Unit)
         } else {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
                 Video(model, watching, landscape = false, rotate = rotate, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), surface = surface)
-                Box(Modifier.weight(1f).fillMaxWidth().background(Background)) {
-                    val at = watching.list.indexOfFirst { it.streamUrl == watching.channel.streamUrl }.coerceAtLeast(0)
-                    ChannelList(model, watching.list, rememberLazyListState(at), playing = watching.channel.streamUrl)
-                }
+                Box(Modifier.weight(1f).fillMaxWidth().background(Background)) { Below(model, watching) }
             }
         }
+    }
+}
+
+/** What is under the picture when the phone is upright. */
+@Composable
+private fun Below(model: AppModel, watching: Watching) {
+    when (watching) {
+        is Watching.Live -> Column {
+            var guide by rememberSaveable { mutableStateOf(false) }
+            if (model.playlist?.isCameras != true) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    FilterChip(!guide, { guide = false }, label = { Text(tx("Kanallar", "Channels")) }, modifier = Modifier.padding(end = 8.dp))
+                    FilterChip(guide, { guide = true }, label = { Text(tx("Yayın akışı", "TV guide")) })
+                }
+            }
+            if (guide) {
+                key(watching.channel.streamUrl) { GuideList(model, watching.channel) }
+            } else {
+                val at = watching.list.indexOfFirst { it.streamUrl == watching.channel.streamUrl }.coerceAtLeast(0)
+                ChannelList(model, watching.list, rememberLazyListState(at), playing = watching.channel.streamUrl)
+            }
+        }
+        is Watching.Archive -> Column {
+            TextButton(onClick = { model.watch(watching.channel, listOf(watching.channel)) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tx("Canlı yayına dön", "Back to live")) }
+            GuideList(model, watching.channel, playing = watching.programme.start)
+        }
+        is Watching.Film -> Column {
+            model.nextEpisode()?.let { next ->
+                TextButton(onClick = { model.watchFilm(next) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tx("Sonraki bölüm: ", "Next episode: ") + episodeMark(next.episode!!)) }
+            }
+            model.subtitles?.let { SubtitlePanel(model, it) }
+        }
+        is Watching.Recording -> Unit
     }
 }
 
@@ -88,22 +133,26 @@ private fun Video(model: AppModel, watching: Watching, landscape: Boolean, rotat
     // Counts touches: every touch starts the time to hide again.
     var touched by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
+    var subtitlePanel by remember(watching) { mutableStateOf(false) }
+    val live = watching as? Watching.Live
     val state = model.playback.state
-    LaunchedEffect(controls, touched, menu, state, watching.channel) {
+    LaunchedEffect(controls, touched, menu, state, watching) {
         if (controls && !menu && state == Playback.State.PLAYING) {
             delay(4_000)
             controls = false
         }
     }
-    LaunchedEffect(watching.channel) { controls = true }
+    LaunchedEffect(watching) { controls = true }
+    val shown = controls || state != Playback.State.PLAYING
     Box(modifier) {
         surface()
+        // Only read here, so the time does not draw the whole screen again.
+        model.subtitles?.let { SubtitleLines({ it.lines(model.playback.position) }, landscape, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shown) 48.dp else 0.dp)) }
         Box(
             Modifier.fillMaxSize()
                 .semantics { contentDescription = tx("Video", "Video") }
                 .clickable(remember { MutableInteractionSource() }, indication = null) { controls = !controls },
         )
-        val shown = controls || state != Playback.State.PLAYING
         if (shown) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
             Box(Modifier.fillMaxSize().then(if (landscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)) {
@@ -112,14 +161,24 @@ private fun Video(model: AppModel, watching: Watching, landscape: Boolean, rotat
                         if (landscape) rotate(false)
                         model.stopWatching()
                     }
-                    Text(watching.channel.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                    Text(watching.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
                 }
-                Middle(model, state, Modifier.align(Alignment.Center)) { touched++ }
-                Row(Modifier.align(Alignment.BottomEnd)) {
+                Middle(model, live != null, state, Modifier.align(Alignment.Center)) { touched++ }
+                Row(Modifier.fillMaxWidth().align(Alignment.BottomEnd), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     val playing = state == Playback.State.PLAYING
+                    if (live == null) SeekBar(model.playback, Modifier.weight(1f)) { touched++ }
+                    if (model.canRecord && (playing || model.recording)) {
+                        val on = model.recording
+                        Control(if (on) Icons.Filled.StopCircle else Icons.Filled.FiberManualRecord, if (on) tx("Kaydı durdur", "Stop recording") else tx("Kaydet", "Record"), tint = Recording) {
+                            touched++
+                            model.toggleRecording()
+                        }
+                    }
                     if (playing) {
                         TrackMenu(Icons.Filled.Audiotrack, tx("Ses", "Audio"), { model.engine.audioTracks() }, onOpen = { menu = it }) { model.engine.selectAudio(it) }
-                        TrackMenu(Icons.Filled.Subtitles, tx("Altyazı", "Subtitles"), { model.engine.subtitleTracks() }, onOpen = { menu = it }) { model.engine.selectSubtitle(it) }
+                        // A film's subtitles have a panel of their own, always open when the phone is upright.
+                        if (model.subtitles == null) TrackMenu(Icons.Filled.Subtitles, tx("Altyazı", "Subtitles"), { model.engine.subtitleTracks() }, onOpen = { menu = it }) { model.engine.selectSubtitle(it) }
+                        else if (landscape) Control(Icons.Filled.Subtitles, tx("Altyazı", "Subtitles")) { subtitlePanel = true }
                     }
                     if (landscape) {
                         val fill = model.data.settings.fillScreen
@@ -135,32 +194,78 @@ private fun Video(model: AppModel, watching: Watching, landscape: Boolean, rotat
                 }
             }
         }
+        if (model.recording && !shown) Icon(Icons.Filled.FiberManualRecord, contentDescription = tx("Kaydediliyor", "Recording"), tint = Recording, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).size(14.dp))
+        model.subtitles?.takeIf { landscape && subtitlePanel }?.let { subtitles ->
+            Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(380.dp).background(Background.copy(alpha = 0.94f)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Vertical))) {
+                TextButton(onClick = { subtitlePanel = false }) { Text(tx("Kapat", "Close")) }
+                SubtitlePanel(model, subtitles, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private val Recording = Color(0xFFFF5A6E)
+
+@Composable
+private fun SubtitleLines(text: () -> String, large: Boolean, modifier: Modifier) {
+    val lines by remember(text) { derivedStateOf(text) }
+    if (lines.isEmpty()) return
+    Text(
+        lines, color = Color.White, textAlign = TextAlign.Center,
+        style = (if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium).copy(shadow = Shadow(Color.Black, Offset(1f, 1f), 6f)),
+        modifier = modifier.padding(horizontal = 24.dp, vertical = if (large) 28.dp else 10.dp).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 6.dp),
+    )
+}
+
+/** Where the film is; nothing to drag while its length is not known. */
+@Composable
+private fun SeekBar(playback: Playback, modifier: Modifier, onTouch: () -> Unit) {
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    val duration = playback.duration
+    Row(modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val at = dragged?.let { (it * duration).toLong() } ?: playback.position
+        Text(length(at), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        if (duration > 0) {
+            Slider(
+                value = dragged ?: (playback.position.toFloat() / duration).coerceIn(0f, 1f),
+                onValueChange = {
+                    dragged = it
+                    onTouch()
+                },
+                onValueChangeFinished = {
+                    dragged?.let { playback.seek((it * duration).toLong()) }
+                    dragged = null
+                },
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = tx("Konum", "Position") },
+            )
+            Text(length(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
 @Composable
-private fun Middle(model: AppModel, state: Playback.State, modifier: Modifier, onTouch: () -> Unit) {
+private fun Middle(model: AppModel, live: Boolean, state: Playback.State, modifier: Modifier, onTouch: () -> Unit) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Control(Icons.Filled.SkipPrevious, tx("Önceki kanal", "Previous channel"), 36) {
+            Control(if (live) Icons.Filled.SkipPrevious else Icons.Filled.Replay10, if (live) tx("Önceki kanal", "Previous channel") else tx("10 saniye geri", "Back 10 seconds"), 36) {
                 onTouch()
-                model.zap(-1)
+                if (live) model.zap(-1) else model.playback.run { seek(position - 10_000) }
             }
             Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                 when (state) {
                     Playback.State.PLAYING -> Control(Icons.Filled.Pause, tx("Duraklat", "Pause"), 48) { model.playback.togglePause() }
                     Playback.State.OPENING, Playback.State.RECONNECTING, Playback.State.IDLE -> CircularProgressIndicator(Modifier.size(44.dp))
-                    Playback.State.PAUSED, Playback.State.FAILED -> Control(Icons.Filled.PlayArrow, tx("Oynat", "Play"), 48) { model.playback.togglePause() }
+                    Playback.State.PAUSED, Playback.State.FAILED, Playback.State.ENDED -> Control(Icons.Filled.PlayArrow, tx("Oynat", "Play"), 48) { model.playback.togglePause() }
                 }
             }
-            Control(Icons.Filled.SkipNext, tx("Sonraki kanal", "Next channel"), 36) {
+            Control(if (live) Icons.Filled.SkipNext else Icons.Filled.Forward10, if (live) tx("Sonraki kanal", "Next channel") else tx("10 saniye ileri", "Forward 10 seconds"), 36) {
                 onTouch()
-                model.zap(+1)
+                if (live) model.zap(+1) else model.playback.run { seek(position + 10_000) }
             }
         }
         val note = when (state) {
             Playback.State.RECONNECTING -> tx("Yeniden bağlanıyor…", "Reconnecting…")
-            Playback.State.FAILED -> tx("Kanal açılamadı. Yeniden denemek için oynat'a dokunun.", "The channel did not open. Tap play to try again.")
+            Playback.State.FAILED -> tx("Yayın açılamadı. Yeniden denemek için oynat'a dokunun.", "The stream did not open. Tap play to try again.")
             else -> null
         }
         if (note != null) Text(note, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
@@ -168,9 +273,9 @@ private fun Middle(model: AppModel, state: Playback.State, modifier: Modifier, o
 }
 
 @Composable
-private fun Control(icon: ImageVector, label: String, size: Int = 24, onClick: () -> Unit) {
+private fun Control(icon: ImageVector, label: String, size: Int = 24, tint: Color = Color.White, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(maxOf(48, size + 16).dp)) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(size.dp))
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(size.dp))
     }
 }
 

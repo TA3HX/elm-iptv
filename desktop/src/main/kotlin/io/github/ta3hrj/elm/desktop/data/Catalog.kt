@@ -4,14 +4,13 @@ import io.github.ta3hrj.elm.core.Channel
 import io.github.ta3hrj.elm.core.EpgChannelRef
 import io.github.ta3hrj.elm.core.EpgImporter
 import io.github.ta3hrj.elm.core.EpgProgramme
-import io.github.ta3hrj.elm.core.SearchText
 import io.github.ta3hrj.elm.core.Episode
 import io.github.ta3hrj.elm.core.M3uParser
-import io.github.ta3hrj.elm.core.M3uVod
 import io.github.ta3hrj.elm.core.PlaylistException
 import io.github.ta3hrj.elm.core.PlaylistLoader
 import io.github.ta3hrj.elm.core.openGuide
 import io.github.ta3hrj.elm.core.parsePlaylist
+import io.github.ta3hrj.elm.core.PlaylistParts
 import io.github.ta3hrj.elm.core.PlaylistSource
 import io.github.ta3hrj.elm.core.SeriesInfo
 import io.github.ta3hrj.elm.core.VodItem
@@ -78,48 +77,8 @@ class Catalog(
 
     /** M3U lists mix live channels with films and episodes; they are told apart by their address (see [M3uVod]). */
     internal fun split(channels: List<Channel>, account: XtreamAccount?, epgUrls: List<String>): PlaylistContent {
-        val live = ArrayList<Channel>()
-        val movies = ArrayList<VodItem>()
-        val episodes = LinkedHashMap<String, MutableList<Episode>>()
-        val seriesCategory = HashMap<String, String>()
-        val seriesPoster = HashMap<String, String?>()
-        for (channel in channels) {
-            when (M3uVod.classify(channel)) {
-                M3uVod.Kind.LIVE -> live += channel
-                M3uVod.Kind.MOVIE -> movies += VodItem(
-                    kind = VodKind.MOVIE,
-                    providerId = channel.streamUrl,
-                    name = channel.name,
-                    category = channel.group,
-                    poster = channel.logo,
-                    rating = null,
-                    year = M3uVod.year(channel.name),
-                    containerExtension = M3uVod.extension(channel.streamUrl),
-                    added = null,
-                )
-                M3uVod.Kind.EPISODE -> {
-                    val parsed = M3uVod.parseEpisode(channel.name)
-                    val series = parsed?.series ?: channel.group
-                    val id = "m3u:$series"
-                    seriesCategory.getOrPut(id) { channel.group }
-                    if (seriesPoster[id] == null) seriesPoster[id] = channel.logo
-                    episodes.getOrPut(id) { ArrayList() } += Episode(
-                        id = channel.streamUrl,
-                        season = parsed?.season ?: 1,
-                        number = parsed?.episode ?: (episodes[id]?.size ?: 0) + 1,
-                        title = channel.name,
-                        containerExtension = M3uVod.extension(channel.streamUrl) ?: "mp4",
-                        plot = null,
-                        duration = null,
-                        image = channel.logo,
-                    )
-                }
-            }
-        }
-        val series = episodes.keys.map { id ->
-            VodItem(VodKind.SERIES, id, id.removePrefix("m3u:"), seriesCategory[id].orEmpty(), seriesPoster[id], null, null, null, null)
-        }
-        return PlaylistContent(live, account, epgUrls, movies, series, episodes)
+        val parts = PlaylistParts.of(channels)
+        return PlaylistContent(parts.live, account, epgUrls, parts.movies, parts.series, parts.episodes)
     }
 
     /** Films or series of a playlist: from the Xtream server (cached), or the ones the M3U list holds. */
@@ -216,87 +175,7 @@ class Catalog(
     }
 }
 
-/** A guide in memory: programmes by guide channel, found for a stream through its link. */
-class Guide private constructor(
-    private val links: Map<String, String>,
-    private val byKey: Map<String, List<EpgProgramme>>,
-) {
-    val linkedChannels: Int get() = links.size
-    val programmeCount: Int get() = byKey.values.sumOf { it.size }
-
-    fun programmes(streamUrl: String): List<EpgProgramme> = links[streamUrl]?.let { byKey[it] }.orEmpty()
-
-    /** The programme on air at [at], if any. */
-    fun now(streamUrl: String, at: Long): EpgProgramme? {
-        val list = programmes(streamUrl)
-        val i = indexAt(list, at)
-        return list.getOrNull(i)?.takeIf { it.start <= at && at < it.stop }
-    }
-
-    /** The first programme that starts after [at]. */
-    fun next(streamUrl: String, at: Long): EpgProgramme? = programmes(streamUrl).firstOrNull { it.start > at }
-
-    /** Guide channels of this guide with their programme count, for matching a channel by hand. */
-    fun keys(): Map<String, Int> = byKey.mapValues { it.value.size }
-
-    /** What is on now on the guide channel [key]. */
-    fun nowByKey(key: String, at: Long): EpgProgramme? = byKey[key]?.let { list ->
-        list.getOrNull(indexAt(list, at))?.takeIf { it.start <= at && at < it.stop }
-    }
-
-    /** The guide channel a stream is linked to, if any. */
-    fun keyOf(streamUrl: String): String? = links[streamUrl]
-
-    /** The same guide with links chosen by hand ([manual]: stream → guide channel; empty = none) over the automatic ones. */
-    fun withLinks(manual: Map<String, String>): Guide {
-        if (manual.isEmpty()) return this
-        val next = links.toMutableMap()
-        for ((url, key) in manual) if (key.isEmpty()) next.remove(url) else next[url] = key
-        return Guide(next, byKey)
-    }
-
-    /** The same guide with every time moved by [ms] (a guide in another time zone). */
-    fun shifted(ms: Long): Guide =
-        if (ms == 0L) this else Guide(links, byKey.mapValues { (_, list) -> list.map { it.copy(start = it.start + ms, stop = it.stop + ms) } })
-
-    /**
-     * Programmes of [streams] whose title contains [query] (case and Turkish letters ignored) that end after
-     * [from], soonest first: the stream address with each.
-     */
-    fun search(streams: List<String>, query: String, from: Long, limit: Int = 100): List<Pair<String, EpgProgramme>> {
-        val q = SearchText.normalize(query)
-        if (q.isEmpty()) return emptyList()
-        return streams.asSequence()
-            .flatMap { url -> programmes(url).asSequence().filter { it.stop > from && SearchText.normalize(it.title).contains(q) }.map { url to it } }
-            .sortedBy { it.second.start }
-            .take(limit)
-            .toList()
-    }
-
-    /** Index of the last programme starting at or before [at] (binary search on the sorted list). */
-    private fun indexAt(list: List<EpgProgramme>, at: Long): Int {
-        var lo = 0
-        var hi = list.lastIndex
-        var found = -1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            if (list[mid].start <= at) {
-                found = mid
-                lo = mid + 1
-            } else {
-                hi = mid - 1
-            }
-        }
-        return found
-    }
-
-    companion object {
-        val EMPTY = Guide(emptyMap(), emptyMap())
-
-        fun of(links: Map<String, String>, programmes: List<EpgProgramme>): Guide =
-            Guide(links.toMap(), programmes.groupBy { it.channelKey }.mapValues { (_, list) -> list.sortedBy { it.start } })
-    }
-}
+typealias Guide = io.github.ta3hrj.elm.core.Guide
 
 @Serializable
 internal data class CachedChannel(

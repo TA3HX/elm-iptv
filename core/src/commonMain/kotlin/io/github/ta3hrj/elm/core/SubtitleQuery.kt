@@ -12,7 +12,7 @@ data class SubtitleQuery(
     val isEpisode: Boolean get() = season != null && episode != null
 
     val label: String get() = when {
-        isEpisode -> "$name S%02dE%02d".format(java.util.Locale.ROOT, season, episode)
+        isEpisode -> "$name S${season!!.pad()}E${episode!!.pad()}"
         year != null -> "$name ($year)"
         else -> name
     }

@@ -1,6 +1,7 @@
 package io.github.ta3hrj.elm.core
 
 import kotlinx.serialization.json.JsonElement
+import okio.BufferedSource
 
 /** A server's answer while it is being read. */
 interface HttpAnswer {
@@ -20,6 +21,9 @@ interface HttpAnswer {
     fun jsonArray(): Sequence<JsonElement>?
 }
 
+/** A small request to a service: a GET, or a POST when [json] is set. */
+class HttpRequest(val url: String, val headers: Map<String, String>, val json: String? = null)
+
 /** Web requests of the shared code: OkHttp on Android, Windows and Linux; NSURLSession on iOS. */
 interface HttpFetcher {
     /**
@@ -27,4 +31,13 @@ interface HttpFetcher {
      * Connection problems are thrown as [okio.IOException].
      */
     suspend fun <T> get(url: String, userAgent: String, read: (HttpAnswer) -> T): T
+
+    /**
+     * Requests a file that can be very large, such as a guide, and hands its code and content to [read] on a
+     * background thread; the file is never held in memory as a whole.
+     */
+    suspend fun <T> download(url: String, userAgent: String, read: (code: Int, source: BufferedSource) -> T): T
+
+    /** Sends [request]; an answer longer than [maxBytes] is an error. Returns its code and text. */
+    suspend fun send(request: HttpRequest, maxBytes: Long): Pair<Int, String>
 }

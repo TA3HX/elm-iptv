@@ -21,6 +21,11 @@ class WebUrl private constructor(
 
     fun withQuery(name: String, value: String): WebUrl = WebUrl(scheme, login, host, port, segments, query + (name to value))
 
+    val isHttps: Boolean get() = scheme == "https"
+
+    /** The same address on another server. */
+    fun withHost(host: String): WebUrl = WebUrl(scheme, login, host, port, segments, query)
+
     /** The same server with another path. */
     fun withPath(segments: List<String>): WebUrl = WebUrl(scheme, login, host, port, segments)
 

@@ -1,7 +1,8 @@
 package io.github.ta3hrj.elm.mobile
 
-import io.github.ta3hrj.elm.core.Channel
+import io.github.ta3hrj.elm.core.Episode
 import io.github.ta3hrj.elm.core.PlaylistSource
+import io.github.ta3hrj.elm.core.VodItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -10,25 +11,38 @@ import kotlinx.serialization.json.Json
 data class SavedPlaylist(
     val id: Long,
     val name: String,
-    /** [TYPE_M3U] or [TYPE_XTREAM]. */
+    /** [TYPE_M3U], [TYPE_XTREAM] or [TYPE_CAMERAS]. */
     val type: String,
+    /** The M3U address; for cameras the list itself, as M3U text. */
     val url: String = "",
     val server: String = "",
     val username: String = "",
     val password: String = "",
     val userAgent: String? = null,
+    /** Guide addresses typed by the user; empty uses the playlist's own. */
+    val guideUrl: String = "",
+    val guideShiftMinutes: Int = 0,
+    val liveFormat: String = "ts",
     /** Unix milliseconds of the last successful download. */
     val updatedAt: Long = 0,
     /** End of an Xtream subscription as Unix seconds, when the server tells it. */
     val expiresAt: Long? = null,
 ) {
-    fun source(): PlaylistSource =
-        if (type == TYPE_XTREAM) PlaylistSource.Xtream(server, username, password, userAgent?.ifBlank { null })
-        else PlaylistSource.M3u(url, userAgent?.ifBlank { null })
+    val isXtream: Boolean get() = type == TYPE_XTREAM
+    val isCameras: Boolean get() = type == TYPE_CAMERAS
+
+    fun source(): PlaylistSource = when (type) {
+        TYPE_XTREAM -> xtream()
+        TYPE_CAMERAS -> PlaylistSource.Cameras(url)
+        else -> PlaylistSource.M3u(url, userAgent?.ifBlank { null })
+    }
+
+    fun xtream() = PlaylistSource.Xtream(server, username, password, userAgent?.ifBlank { null }, liveFormat)
 
     companion object {
         const val TYPE_M3U = "m3u"
         const val TYPE_XTREAM = "xtream"
+        const val TYPE_CAMERAS = "cameras"
     }
 }
 
@@ -41,7 +55,17 @@ data class MobileSettings(
     val hideAdult: Boolean = true,
     /** Fills the whole screen by cropping the picture's edges. */
     val fillScreen: Boolean = false,
+    /** Language code of the subtitles films start with; empty leaves it to the film. */
+    val subtitleLanguage: String = "",
 )
+
+/** A film or series kept for later (the same fields as in backups). */
+@Serializable
+data class WatchItem(val kind: String, val providerId: String)
+
+/** Where a film or episode was left. */
+@Serializable
+data class Progress(val item: VodItem, val episode: Episode? = null, val position: Long, val duration: Long)
 
 @Serializable
 data class MobileData(
@@ -51,23 +75,15 @@ data class MobileData(
     val favorites: Map<Long, List<String>> = emptyMap(),
     /** Playlist id → recently watched stream addresses, newest first. */
     val recent: Map<Long, List<String>> = emptyMap(),
-)
-
-/** A channel as kept on the phone, so the list is there at once when the app opens. */
-@Serializable
-data class CachedChannel(
-    val name: String,
-    val group: String,
-    val url: String,
-    val logo: String? = null,
-    val userAgent: String? = null,
-    val number: Int? = null,
+    /** Playlist id → films and series to watch later, newest first. */
+    val watchlist: Map<Long, List<WatchItem>> = emptyMap(),
+    /** Playlist id → films and episodes begun, newest first. */
+    val progress: Map<Long, List<Progress>> = emptyMap(),
 ) {
-    fun channel() = Channel(name = name, group = group, streamUrl = url, logo = logo, userAgent = userAgent, number = number)
-
-    companion object {
-        fun of(c: Channel) = CachedChannel(c.name, c.group, c.streamUrl, c.logo, c.userAgent, c.number)
-    }
+    fun without(id: Long) = copy(
+        playlists = playlists.filter { it.id != id },
+        favorites = favorites - id, recent = recent - id, watchlist = watchlist - id, progress = progress - id,
+    )
 }
 
 /** Small text files in the app's private folder. */
@@ -75,6 +91,22 @@ interface Files {
     fun read(name: String): String?
     fun write(name: String, text: String)
     fun delete(name: String)
+}
+
+/** A recording in the app's folder, which the Files app shows too. */
+data class RecordingFile(val name: String, val bytes: Long, val url: String)
+
+/** What the phone itself does for the app. */
+interface Device {
+    /** Lets the user choose a text file; null when nothing was chosen or it could not be read. */
+    fun pickText(done: (String?) -> Unit)
+
+    /** Offers to save or send a text file. */
+    fun shareText(name: String, text: String)
+
+    fun recordings(): List<RecordingFile>
+    fun deleteRecording(name: String)
+    fun shareRecording(name: String)
 }
 
 internal val json = Json {

@@ -1,21 +1,12 @@
 package io.github.ta3hrj.elm.core
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.IOException
+import okio.IOException
 import kotlin.math.abs
 
 /** One subtitle file on OpenSubtitles.com. */
@@ -41,17 +32,17 @@ class SubtitleException(val reason: Reason, message: String, cause: Throwable? =
 
 /** Search and download on OpenSubtitles.com. Works without an account; a login only raises the daily download limit. */
 class OpenSubtitles(
-    http: OkHttpClient,
+    private val http: HttpFetcher,
     private val apiKey: String,
     private val userAgent: String,
-    private val api: HttpUrl = "https://api.opensubtitles.com/api/v1/".toHttpUrl(),
+    api: String = "https://api.opensubtitles.com/api/v1/",
 ) {
     /** [host] is where the service wants this user's further requests. */
     data class Session(val token: String, val host: String?, val dailyDownloads: Int?)
 
     class Download(val text: String, val remaining: Int?)
 
-    private val client = http.newBuilder().callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+    private val api = requireNotNull(WebUrl.parse(api)) { "not a web address" }
 
     /**
      * Subtitles in [language], best first. The database id is exact; a name can miss because of the
@@ -71,10 +62,9 @@ class OpenSubtitles(
                 emptyMap()
             }
             // Sorted, lower-case parameters: the service answers anything else with a redirect.
-            val url = api.newBuilder().addPathSegment("subtitles").apply {
-                (params + ("languages" to language.lowercase())).toSortedMap().forEach { (k, v) -> addQueryParameter(k, v) }
-            }.build()
-            val found = parseResults(call(Request.Builder().url(url)))
+            val url = (params + ("languages" to language.lowercase())).entries.sortedBy { it.key }
+                .fold(api.plus("subtitles")) { url, (name, value) -> url.withQuery(name, value) }
+            val found = parseResults(call(url))
             if (found.isNotEmpty()) return rank(found, query, byId, videoFps)
         }
         return emptyList()
@@ -82,7 +72,7 @@ class OpenSubtitles(
 
     suspend fun login(user: String, password: String): Session {
         val body = JsonObject(mapOf("username" to JsonPrimitive(user), "password" to JsonPrimitive(password)))
-        val root = call(Request.Builder().url(api.newBuilder().addPathSegment("login").build()).post(body.toBody()))
+        val root = call(api.plus("login"), body)
         val token = root.text("token") ?: throw SubtitleException(SubtitleException.Reason.LOGIN, wrongLogin())
         return Session(token, root.text("base_url"), (root["user"] as? JsonObject)?.text("allowed_downloads")?.toIntOrNull())
     }
@@ -90,26 +80,26 @@ class OpenSubtitles(
     /** Fetches the file as UTF-8 text. Counts against the daily limit of the account, or of the device without one. */
     suspend fun download(fileId: Long, session: Session? = null): Download {
         val body = JsonObject(mapOf("file_id" to JsonPrimitive(fileId), "sub_format" to JsonPrimitive("srt")))
-        val request = Request.Builder().url(baseFor(session).newBuilder().addPathSegment("download").build()).post(body.toBody())
-        session?.let { request.header("Authorization", "Bearer ${it.token}") }
-        val root = call(request)
-        val link = root.text("link")?.toHttpUrlOrNull()?.takeIf { it.isHttps || it.host == api.host }
+        val root = call(baseFor(session).plus("download"), body, session)
+        val link = root.text("link")?.takeIf { link -> WebUrl.parse(link)?.let { it.isHttps || it.host == api.host } == true }
             ?: throw SubtitleException(SubtitleException.Reason.OTHER, tx("Altyazı indirilemedi.", "Could not download the subtitles."))
         // The file needs neither the key nor the login.
-        val (code, text) = send(Request.Builder().url(link).header("User-Agent", userAgent).build())
+        val (code, text) = send(HttpRequest(link, mapOf("User-Agent" to userAgent)))
         if (code != 200) throw SubtitleException(SubtitleException.Reason.OTHER, tx("Altyazı indirilemedi (HTTP $code).", "Could not download the subtitles (HTTP $code)."))
         return Download(text, root.text("remaining")?.toIntOrNull())
     }
 
     /** The host comes from the service's answer: the login is only ever sent on to its own servers. */
-    private fun baseFor(session: Session?): HttpUrl {
+    private fun baseFor(session: Session?): WebUrl {
         val host = session?.host?.lowercase() ?: return api
-        if (!host.endsWith(".opensubtitles.com")) return api
-        return runCatching { api.newBuilder().host(host).build() }.getOrNull() ?: api
+        val valid = host.endsWith(".opensubtitles.com") && host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' }
+        return if (valid) api.withHost(host) else api
     }
 
-    private suspend fun call(request: Request.Builder): JsonObject {
-        val built = request.header("Api-Key", apiKey).header("User-Agent", userAgent).header("Accept", "application/json").build()
+    private suspend fun call(url: WebUrl, body: JsonObject? = null, session: Session? = null): JsonObject {
+        val headers = mutableMapOf("Api-Key" to apiKey, "User-Agent" to userAgent, "Accept" to "application/json")
+        session?.let { headers["Authorization"] = "Bearer ${it.token}" }
+        val built = HttpRequest(url.toString(), headers, body?.toString())
         var (code, text) = send(built)
         if (code == 429) {
             // One request per second for some calls.
@@ -129,14 +119,8 @@ class OpenSubtitles(
         }
     }
 
-    private suspend fun send(request: Request): Pair<Int, String> = try {
-        runInterruptible(Dispatchers.IO) {
-            client.newCall(request).execute().use { response ->
-                val source = response.body!!.source()
-                if (source.request(MAX_BYTES + 1)) throw IOException("answer too large")
-                response.code to source.buffer.readUtf8()
-            }
-        }
+    private suspend fun send(request: HttpRequest): Pair<Int, String> = try {
+        http.send(request, MAX_BYTES)
     } catch (e: IOException) {
         throw SubtitleException(SubtitleException.Reason.NETWORK, tx("OpenSubtitles'a ulaşılamadı.", "Could not reach OpenSubtitles."), e)
     }
@@ -164,7 +148,6 @@ class OpenSubtitles(
 
     companion object {
         private const val MAX_BYTES = 4L * 1024 * 1024
-        private val JSON = "application/json".toMediaType()
 
         private fun wrongLogin() = tx("OpenSubtitles kullanıcı adı veya parolası yanlış.", "Wrong OpenSubtitles user name or password.")
 
@@ -186,7 +169,6 @@ class OpenSubtitles(
             )
         }
 
-        private fun JsonObject.toBody() = toString().toRequestBody(JSON)
         private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
     }
 }

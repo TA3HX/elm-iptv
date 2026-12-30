@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.compose)
@@ -7,6 +9,15 @@ plugins {
 
 val appVersion: String = Regex("""MARKETING_VERSION:\s*"?([^"\s]+)""")
     .find(file("App/project.yml").readText())?.groupValues?.get(1) ?: error("MARKETING_VERSION not found in ios/App/project.yml")
+
+// Key for subtitle search on OpenSubtitles.com, from the same places as in the other builds: CI, or
+// `opensubtitles.apiKey` in local.properties. Without it the app has no online subtitles.
+val openSubtitlesKey: String = System.getenv("ELM_OPENSUBTITLES_KEY").orEmpty().trim().ifEmpty {
+    val properties = Properties()
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use(properties::load)
+    properties.getProperty("opensubtitles.apiKey").orEmpty().trim()
+}
+require(openSubtitlesKey.all { it.isLetterOrDigit() }) { "The OpenSubtitles key may only have letters and digits" }
 
 // The iPhone / iPad app: screens and logic here, the Swift shell (VLC, app start) in ios/App.
 // The JVM target only runs the tests, which also draw the screens to pictures without a Mac.
@@ -61,14 +72,16 @@ java {
 // The same task name as in the other modules.
 tasks.register("test") { dependsOn("jvmTest") }
 
-/** The version shown in About. */
+/** The version shown in About, and the key for the subtitle search. */
 fun writeVersion(): TaskProvider<Task> = tasks.register("writeVersion") {
     val out = layout.buildDirectory.dir("generated/version")
     val version = appVersion
+    val key = openSubtitlesKey
     inputs.property("version", version)
+    inputs.property("key", key)
     outputs.dir(out)
     doLast {
-        out.get().asFile.resolve("Version.kt").writeText("package io.github.ta3hrj.elm.mobile\n\nconst val APP_VERSION = \"$version\"\n")
+        out.get().asFile.resolve("Version.kt").writeText("package io.github.ta3hrj.elm.mobile\n\nconst val APP_VERSION = \"$version\"\ninternal const val OPENSUBTITLES_KEY = \"$key\"\n")
     }
 }
 

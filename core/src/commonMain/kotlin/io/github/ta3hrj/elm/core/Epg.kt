@@ -1,13 +1,6 @@
 package io.github.ta3hrj.elm.core
 
-import org.xmlpull.v1.XmlPullParser
-import java.io.BufferedInputStream
-import java.io.InputStream
-import java.text.Normalizer
-import java.util.Calendar
-import java.util.Locale
-import java.util.TimeZone
-import java.util.zip.GZIPInputStream
+import kotlinx.serialization.Serializable
 
 /** A playlist channel, as the EPG matcher sees it. */
 data class EpgChannelRef(val streamUrl: String, val name: String, val epgId: String?)
@@ -15,6 +8,7 @@ data class EpgChannelRef(val streamUrl: String, val name: String, val epgId: Str
 /** Which XMLTV channel id a playlist channel's guide comes from. */
 data class EpgLink(val streamUrl: String, val epgKey: String)
 
+@Serializable
 data class EpgProgramme(
     val channelKey: String,
     /** Unix epoch milliseconds. */
@@ -34,7 +28,7 @@ data class EpgImportResult(
     val sourceChannels: List<EpgSourceChannel> = emptyList(),
     /** Number of `<channel>` entries the XMLTV file declared. */
     val sourceChannelCount: Int,
-    /** True if [EpgImporter.maxProgrammes] was reached and later programmes were dropped. */
+    /** True if [GuideReader.maxProgrammes] was reached and later programmes were dropped. */
     val truncated: Boolean,
 )
 
@@ -53,12 +47,18 @@ object XmltvTime {
         val second = if (digits.length >= 14) digits.substring(12, 14).toInt() else 0
         if (month !in 1..12 || day !in 1..31 || hour > 23 || minute > 59 || second > 60) return null
 
-        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.ROOT).apply {
-            clear()
-            set(year, month - 1, day, hour, minute, second)
-        }
         val offsetMinutes = parseOffset(text.substring(digits.length).trim()) ?: return null
-        return calendar.timeInMillis - offsetMinutes * 60_000L
+        return ((daysTo(year, month) + day - 1) * 24 + hour) * 3_600_000 + minute * 60_000 + second * 1000 - offsetMinutes * 60_000L
+    }
+
+    /** Days from 1970-01-01 to the first of a month. */
+    private fun daysTo(year: Int, month: Int): Long {
+        // Counted in years that start in March, so the leap day comes last.
+        val y = (if (month <= 2) year - 1 else year).toLong()
+        val era = (if (y >= 0) y else y - 399) / 400
+        val yearOfEra = y - era * 400
+        val dayOfYear = (153 * (if (month > 2) month - 3 else month + 9) + 2) / 5
+        return era * 146_097 + yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear - 719_468
     }
 
     /** `+0300`, `-05:30`, `Z` or nothing (UTC). Returns null for anything else. */
@@ -79,7 +79,7 @@ object XmltvTime {
 object EpgNames {
     private val prefix = Regex("""^\s*(\[[^\]]{1,12}\]|\([^)]{1,12}\)|[A-Za-z]{2,4}\s*[:|]+)\s*""")
     // Compiled once: normalize runs for every channel of the playlist and of the guide.
-    private val marks = Regex("\\p{M}+")
+    private val marks = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK)
     private val separators = Regex("[^a-z0-9+]+")
     private val qualityWords = setOf("hd", "fhd", "uhd", "sd", "4k", "8k", "hevc", "h265", "h264", "hq", "raw", "backup")
 
@@ -104,8 +104,8 @@ object EpgNames {
         var text = name.replace('ı', 'i').replace('İ', 'I')
         // Strip provider prefixes like "TR: ", "TR | ", "[TR]", "(DE)".
         repeat(2) { text = text.replace(prefix, "") }
-        text = Normalizer.normalize(text, Normalizer.Form.NFD).replace(marks, "")
-        val words = text.lowercase(Locale.ROOT)
+        text = decompose(text).filterNot { it.category in marks }
+        val words = text.lowercase()
             .split(separators)
             .filter { it.isNotEmpty() && it !in qualityWords }
         return words.joinToString("")
@@ -116,14 +116,13 @@ object EpgNames {
  * Streams an XMLTV file and keeps only the programmes of the given playlist channels
  * inside a time window, so even very large provider guides fit in memory.
  */
-class EpgImporter(
-    private val newParser: () -> XmlPullParser,
+class GuideReader(
     val maxProgrammes: Int = 200_000,
     private val maxDescriptionLength: Int = 300,
 ) {
 
     fun import(
-        input: InputStream,
+        parser: XmlReader,
         channels: List<EpgChannelRef>,
         windowStart: Long,
         windowEnd: Long,
@@ -134,10 +133,6 @@ class EpgImporter(
          */
         manual: Map<String, String> = emptyMap(),
     ): EpgImportResult {
-        val parser = newParser()
-        runCatching { parser.setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
-        parser.setInput(decompressIfNeeded(input), null)
-
         val sourceIds = HashMap<String, String>() // lowercase id -> id as written
         val sourceNames = HashMap<String, String>() // normalized display name -> id
         val sourceChannels = ArrayList<EpgSourceChannel>()
@@ -156,18 +151,18 @@ class EpgImporter(
                     key?.let { EpgLink(channel.streamUrl, it) }
                 }
             links = resolved
-            wanted = resolved.associate { it.epgKey.lowercase(Locale.ROOT) to it.epgKey }
+            wanted = resolved.associate { it.epgKey.lowercase() to it.epgKey }
         }
 
-        var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-            if (event == XmlPullParser.START_TAG) {
+        var event = parser.next()
+        while (event != XmlReader.Event.DONE) {
+            if (event == XmlReader.Event.START) {
                 when (parser.name) {
                     "channel" -> {
-                        val id = parser.getAttributeValue(null, "id")?.trim().orEmpty()
+                        val id = parser.attribute("id")?.trim().orEmpty()
                         val names = readChannelNames(parser)
                         if (id.isNotEmpty() && links == null) {
-                            id.lowercase(Locale.ROOT).let {
+                            id.lowercase().let {
                                 if (it !in sourceIds) {
                                     sourceIds[it] = id
                                     sourceChannels += EpgSourceChannel(id, names.firstOrNull()?.ifBlank { null } ?: id)
@@ -181,10 +176,10 @@ class EpgImporter(
                     }
                     "programme" -> {
                         resolveLinks()
-                        val channelAttr = parser.getAttributeValue(null, "channel")?.trim().orEmpty()
-                        val key = wanted[channelAttr.lowercase(Locale.ROOT)]
-                        val start = XmltvTime.parse(parser.getAttributeValue(null, "start"))
-                        val stop = XmltvTime.parse(parser.getAttributeValue(null, "stop"))
+                        val channelAttr = parser.attribute("channel")?.trim().orEmpty()
+                        val key = wanted[channelAttr.lowercase()]
+                        val start = XmltvTime.parse(parser.attribute("start"))
+                        val stop = XmltvTime.parse(parser.attribute("stop"))
                         if (key == null || start == null || stop == null || stop <= start ||
                             stop <= windowStart || start >= windowEnd
                         ) {
@@ -215,7 +210,7 @@ class EpgImporter(
     /** A hand-picked guide channel; only this file's own channels count (an empty id: no guide). */
     private fun resolveManual(id: String, sourceIds: Map<String, String>): String? {
         if (id.isBlank()) return null
-        sourceIds[id.lowercase(Locale.ROOT)]?.let { return it }
+        sourceIds[id.lowercase()]?.let { return it }
         // Guides without <channel> declarations: trust the id, as for tvg-id.
         return if (sourceIds.isEmpty()) id else null
     }
@@ -227,7 +222,7 @@ class EpgImporter(
     ): String? {
         val epgId = channel.epgId?.trim()?.ifEmpty { null }
         if (epgId != null) {
-            sourceIds[epgId.lowercase(Locale.ROOT)]?.let { return it }
+            sourceIds[epgId.lowercase()]?.let { return it }
             // Some guides omit <channel> declarations entirely; trust tvg-id then.
             if (sourceIds.isEmpty()) return epgId
         }
@@ -236,14 +231,14 @@ class EpgImporter(
         return epgId?.let { sourceNames[EpgNames.normalize(it)] }
     }
 
-    private fun readChannelNames(parser: XmlPullParser): List<String> {
+    private fun readChannelNames(parser: XmlReader): List<String> {
         val names = ArrayList<String>(2)
         val depth = parser.depth
         while (true) {
             val event = parser.next()
-            if (event == XmlPullParser.END_DOCUMENT) break
-            if (event == XmlPullParser.END_TAG && parser.depth == depth) break
-            if (event == XmlPullParser.START_TAG && parser.name == "display-name") {
+            if (event == XmlReader.Event.DONE) break
+            if (event == XmlReader.Event.END && parser.depth == depth) break
+            if (event == XmlReader.Event.START && parser.name == "display-name") {
                 names += readText(parser)
             }
         }
@@ -251,18 +246,18 @@ class EpgImporter(
     }
 
     /** Returns the first title and description, preferring Turkish, then English, then any language. */
-    private fun readProgramme(parser: XmlPullParser): Pair<String, String?> {
+    private fun readProgramme(parser: XmlReader): Pair<String, String?> {
         val titles = ArrayList<Pair<String?, String>>(2)
         val descriptions = ArrayList<Pair<String?, String>>(2)
         val depth = parser.depth
         while (true) {
             val event = parser.next()
-            if (event == XmlPullParser.END_DOCUMENT) break
-            if (event == XmlPullParser.END_TAG && parser.depth == depth) break
-            if (event == XmlPullParser.START_TAG) {
+            if (event == XmlReader.Event.DONE) break
+            if (event == XmlReader.Event.END && parser.depth == depth) break
+            if (event == XmlReader.Event.START) {
                 when (parser.name) {
-                    "title" -> titles += parser.getAttributeValue(null, "lang") to readText(parser)
-                    "desc" -> descriptions += parser.getAttributeValue(null, "lang") to readText(parser)
+                    "title" -> titles += parser.attribute("lang") to readText(parser)
+                    "desc" -> descriptions += parser.attribute("lang") to readText(parser)
                 }
             }
         }
@@ -274,39 +269,29 @@ class EpgImporter(
             ?: values.firstOrNull { it.first.equals("en", true) }
             ?: values.firstOrNull())?.second?.trim()
 
-    private fun readText(parser: XmlPullParser): String {
+    private fun readText(parser: XmlReader): String {
         val text = StringBuilder()
         val depth = parser.depth
         while (true) {
             val event = parser.next()
-            if (event == XmlPullParser.END_DOCUMENT) break
-            if (event == XmlPullParser.END_TAG && parser.depth == depth) break
-            if (event == XmlPullParser.TEXT || event == XmlPullParser.CDSECT) text.append(parser.text)
+            if (event == XmlReader.Event.DONE) break
+            if (event == XmlReader.Event.END && parser.depth == depth) break
+            if (event == XmlReader.Event.TEXT) text.append(parser.text)
         }
         return text.toString().replace(WHITESPACE, " ").trim()
     }
 
-    private fun skipElement(parser: XmlPullParser) {
+    private fun skipElement(parser: XmlReader) {
         val depth = parser.depth
         while (true) {
             val event = parser.next()
-            if (event == XmlPullParser.END_DOCUMENT) return
-            if (event == XmlPullParser.END_TAG && parser.depth == depth) return
+            if (event == XmlReader.Event.DONE) return
+            if (event == XmlReader.Event.END && parser.depth == depth) return
         }
     }
 
     companion object {
         // Compiled once: readText runs for every title and description of a guide (hundreds of thousands).
         private val WHITESPACE = Regex("\\s+")
-
-        /** Guides are often served as `.xml.gz` without a Content-Encoding header. */
-        fun decompressIfNeeded(input: InputStream): InputStream {
-            val buffered = if (input is BufferedInputStream) input else BufferedInputStream(input, 64 * 1024)
-            buffered.mark(2)
-            val b1 = buffered.read()
-            val b2 = buffered.read()
-            buffered.reset()
-            return if (b1 == 0x1f && b2 == 0x8b) BufferedInputStream(GZIPInputStream(buffered, 64 * 1024), 64 * 1024) else buffered
-        }
     }
 }

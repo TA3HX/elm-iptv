@@ -59,6 +59,14 @@ class EpgTest {
         )
 
     @Test
+    fun theReaderForIosFindsTheSame() {
+        val own = GuideReader().import(
+            SimpleXml(okio.Buffer().writeUtf8(guide)), channels, windowStart = t1800 - 12 * hour, windowEnd = t1800 + 72 * hour,
+        )
+        assertEquals(run(guide.toByteArray()), own)
+    }
+
+    @Test
     fun manualMatchesReplaceTheAutomaticOnes() {
         val result = EpgImporter({ KXmlParser() }).import(
             ByteArrayInputStream(guide.toByteArray()), channels,

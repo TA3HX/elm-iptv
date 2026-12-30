@@ -10,6 +10,8 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     private var player: VLCMediaPlayer?
     private var started = false
     private var fill = false
+    /// Where the running recording is written.
+    private var recording: URL?
 
     var onEvent: ((String) -> Void)?
     var view: UIView { container }
@@ -17,9 +19,10 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     override init() {
         super.init()
         container.onLayout = { [weak self] in self?.applyFill() }
+        Recorder.keepLeftovers()
     }
 
-    func open(url: String, userAgent: String) {
+    func open(url: String, userAgent: String, startMs: Int64) {
         dropPlayer()
         guard let address = URL(string: url) else {
             // After open() has returned, like every other message.
@@ -33,6 +36,7 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         media.addOption(":http-user-agent=\(userAgent)")
         media.addOption(":network-caching=1500")
         if address.scheme?.lowercased() == "rtsp" { media.addOption(":rtsp-tcp") }
+        if startMs > 0 { media.addOption(":start-time=\(Double(startMs) / 1000)") }
 
         let player = VLCMediaPlayer()
         player.drawable = container.newSurface()
@@ -51,6 +55,35 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     func setPaused(paused: Bool) {
         if paused { player?.pause() } else { player?.play() }
         UIApplication.shared.isIdleTimerDisabled = !paused
+    }
+
+    func position() -> Int64 { started ? player?.time.value?.int64Value ?? 0 : 0 }
+    func duration() -> Int64 { player?.media?.length.value?.int64Value ?? 0 }
+
+    func seek(ms: Int64) {
+        guard let player, player.isSeekable else { return }
+        player.time = VLCTime(number: NSNumber(value: ms))
+    }
+
+    func startRecording(name: String) -> Bool {
+        finishRecording()
+        guard let player, let folder = Recorder.begin(name) else { return false }
+        recording = folder
+        // True means it was refused in some versions of VLCKit and accepted in others; the file itself tells.
+        _ = player.startRecording(atPath: folder.path)
+        return true
+    }
+
+    func stopRecording() {
+        player?.stopRecording()
+        finishRecording()
+    }
+
+    /// Moving a file VLC is still closing is safe: both folders are on the same disk.
+    private func finishRecording() {
+        guard let folder = recording else { return }
+        recording = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Recorder.finish(folder) }
     }
 
     func audioTracks() -> [Track] {
@@ -92,6 +125,7 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         player?.delegate = nil
         player?.stop()
         player = nil
+        finishRecording()
         started = false
     }
 

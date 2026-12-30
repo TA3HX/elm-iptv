@@ -1,6 +1,7 @@
 package io.github.ta3hrj.elm.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.DecodeSequenceMode
@@ -8,9 +9,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeToSequence
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSource
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.IOException
@@ -21,6 +25,23 @@ class OkHttpFetcher(val http: OkHttpClient) : HttpFetcher {
         val address = url.toHttpUrlOrNull() ?: throw IOException(tx("Geçersiz adres", "Invalid address"))
         val request = Request.Builder().url(address).header("User-Agent", userAgent).build()
         http.newCall(request).execute().use { read(Answer(it)) }
+    }
+
+    override suspend fun <T> download(url: String, userAgent: String, read: (code: Int, source: BufferedSource) -> T): T = withContext(Dispatchers.IO) {
+        val address = url.toHttpUrlOrNull() ?: throw IOException(tx("Geçersiz adres", "Invalid address"))
+        http.newCall(Request.Builder().url(address).header("User-Agent", userAgent).build()).execute().use { read(it.code, it.body!!.source()) }
+    }
+
+    override suspend fun send(request: HttpRequest, maxBytes: Long): Pair<Int, String> = runInterruptible(Dispatchers.IO) {
+        val address = request.url.toHttpUrlOrNull() ?: throw IOException(tx("Geçersiz adres", "Invalid address"))
+        val builder = Request.Builder().url(address)
+        request.headers.forEach { (name, value) -> builder.header(name, value) }
+        request.json?.let { builder.post(it.toRequestBody("application/json".toMediaType())) }
+        http.newCall(builder.build()).execute().use { response ->
+            val source = response.body!!.source()
+            if (source.request(maxBytes + 1)) throw IOException("answer too large")
+            response.code to source.buffer.readUtf8()
+        }
     }
 
     private class Answer(private val response: Response) : HttpAnswer {

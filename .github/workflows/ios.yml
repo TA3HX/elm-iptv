@@ -1,7 +1,8 @@
 name: iOS
 
 # The iPhone / iPad app, on its own branch for now. Makes an unsigned .ipa (each tester signs it with their own
-# Apple account) and tries the app in the simulator. No secrets are used and nothing is published.
+# Apple account) and tries the app in the simulator. Nothing is published; the only secret is the
+# key for the subtitle search, which the other versions use too.
 on:
   push:
     branches: [ios]
@@ -83,6 +84,8 @@ jobs:
           wait $tools
 
       - name: Shared code
+        env:
+          ELM_OPENSUBTITLES_KEY: ${{ secrets.ELM_OPENSUBTITLES_KEY }}
         run: >-
           ./gradlew --console=plain
           ${{ matrix.job == 'ipa' && ':ios:linkReleaseFrameworkIosArm64' || ':core:iosSimulatorArm64Test :ios:jvmTest :ios:linkDebugFrameworkIosSimulatorArm64' }}

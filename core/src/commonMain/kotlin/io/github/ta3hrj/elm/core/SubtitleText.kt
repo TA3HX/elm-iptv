@@ -40,7 +40,7 @@ class SubtitleText(cues: List<SubtitleCue>) {
         }
     }
 
-    private fun stamp(ms: Long) = "%02d:%02d:%02d,%03d".format(java.util.Locale.ROOT, ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+    private fun stamp(ms: Long) = "${(ms / 3_600_000).pad()}:${(ms / 60_000 % 60).pad()}:${(ms / 1000 % 60).pad()},${(ms % 1000).pad(3)}"
 
     companion object {
         private val times = Regex("""(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})""")

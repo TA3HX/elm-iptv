@@ -47,7 +47,10 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # Most playlists and streams are plain http addresses the user types in.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
-        NSLocalNetworkUsageDescription: To play playlists and streams from devices in your home network.
+        # Recordings can be reached in the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSLocalNetworkUsageDescription: To play playlists, streams and cameras from devices in your home network.
   ELMUITests:
     type: bundle.ui-testing
     platform: iOS

@@ -32,7 +32,7 @@ class AppModelTest {
     // A scope of its own: advanceUntilIdle does not wait for work in backgroundScope.
     private fun TestScope.model(): AppModel {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        return AppModel(files, http, engine, CoroutineScope(SupervisorJob() + dispatcher), dispatcher, now = { time })
+        return AppModel(files, http, engine, FakeDevice(), JvmCipher, CoroutineScope(SupervisorJob() + dispatcher), dispatcher, now = { time })
     }
 
     private suspend fun AppModel.addList() = addPlaylist(SavedPlaylist(0, "Ev", SavedPlaylist.TYPE_M3U, url = "http://h.example/list.m3u"))
@@ -43,7 +43,6 @@ class AppModelTest {
         assertNull(model.addList())
         advanceUntilIdle()
         assertEquals(listOf("TRT 1", "ÇOCUK TV", "TRT Haber"), model.index.all.map { it.name })
-        assertEquals(1, model.index.filmCount)
         assertEquals(1, http.requests.size)
 
         http.answers.clear()
@@ -105,9 +104,9 @@ class AppModelTest {
 
         model.watch(trt, model.index.all)
         model.zap(-1)
-        assertEquals(haber, model.watching?.channel)
+        assertEquals(haber, (model.watching as? Watching.Live)?.channel)
         model.zap(+1)
-        assertEquals(trt, model.watching?.channel)
+        assertEquals(trt, (model.watching as? Watching.Live)?.channel)
         assertEquals(listOf(trt, haber), model.recent())
         model.stopWatching()
         advanceUntilIdle()

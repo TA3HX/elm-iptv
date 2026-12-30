@@ -35,7 +35,7 @@ interface NativePlayer {
     /** Called on the main thread with "playing", "ended" or "failed". */
     var onEvent: ((String) -> Unit)?
 
-    fun open(url: String, userAgent: String)
+    fun open(url: String, userAgent: String, startMs: Long)
     fun close()
     fun setPaused(paused: Boolean)
     fun audioTracks(): List<Track>
@@ -43,6 +43,11 @@ interface NativePlayer {
     fun selectAudio(id: Int)
     fun selectSubtitle(id: Int)
     fun setFill(fill: Boolean)
+    fun position(): Long
+    fun duration(): Long
+    fun seek(ms: Long)
+    fun startRecording(name: String): Boolean
+    fun stopRecording()
 }
 
 private class NativeEngine(private val native: NativePlayer) : VideoEngine {
@@ -58,7 +63,7 @@ private class NativeEngine(private val native: NativePlayer) : VideoEngine {
         }
     }
 
-    override fun open(url: String, userAgent: String) = native.open(url, userAgent)
+    override fun open(url: String, userAgent: String, startMs: Long) = native.open(url, userAgent, startMs)
     override fun close() = native.close()
     override fun setPaused(paused: Boolean) = native.setPaused(paused)
     override fun audioTracks(): List<Track> = native.audioTracks()
@@ -66,6 +71,11 @@ private class NativeEngine(private val native: NativePlayer) : VideoEngine {
     override fun selectAudio(id: Int) = native.selectAudio(id)
     override fun selectSubtitle(id: Int) = native.selectSubtitle(id)
     override fun setFill(fill: Boolean) = native.setFill(fill)
+    override fun position(): Long = native.position()
+    override fun duration(): Long = native.duration()
+    override fun seek(ms: Long) = native.seek(ms)
+    override fun startRecording(name: String): Boolean = native.startRecording(name)
+    override fun stopRecording() = native.stopRecording()
 
     @Composable
     override fun Surface(modifier: Modifier) {
@@ -79,17 +89,17 @@ private class NativeEngine(private val native: NativePlayer) : VideoEngine {
 }
 
 /** The app as Swift sees it. */
-class ElmApp(player: NativePlayer) {
+class ElmApp(player: NativePlayer, device: Device, cipher: BackupCipher) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> println("ELM: unexpected error ${e::class.simpleName}") },
     )
-    private val model = AppModel(AppFiles(), UrlSessionFetcher(), NativeEngine(player), scope, now = ::nowMillis)
+    private val model = AppModel(AppFiles(), UrlSessionFetcher(), NativeEngine(player), device, cipher, scope, subtitleKey = OPENSUBTITLES_KEY, now = ::nowMillis)
 
     /** [rotate] is called with true for landscape. */
     fun viewController(rotate: (Boolean) -> Unit): UIViewController = ComposeUIViewController { App(model, rotate) }
 
-    fun background() = model.playback.background()
-    fun foreground() = model.playback.foreground()
+    fun background() = model.background()
+    fun foreground() = model.foreground()
 }
 
 private fun nowMillis(): Long = (platform.Foundation.NSDate().timeIntervalSince1970 * 1000).toLong()

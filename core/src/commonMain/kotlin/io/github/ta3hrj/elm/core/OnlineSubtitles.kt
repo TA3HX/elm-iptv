@@ -1,12 +1,9 @@
 package io.github.ta3hrj.elm.core
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.security.MessageDigest
+import okio.ByteString.Companion.encodeUtf8
 
 /** A downloaded subtitle as the player keeps it for one film or episode. */
 data class SavedSubtitle(
@@ -24,12 +21,18 @@ interface SubtitleAccountStore {
     fun put(values: Map<String, String?>)
 }
 
+/** Where the downloaded subtitles are kept; only the newest ones need to stay. */
+interface SubtitleFiles {
+    suspend fun read(name: String): String?
+    suspend fun write(name: String, text: String)
+}
+
 /**
  * Subtitles from OpenSubtitles.com for films without their own. Nothing is sent until the user searches.
  * Downloads are kept per film, so watching on does not use up the daily limit again.
  * [service] is null in builds without a key.
  */
-class OnlineSubtitles(private val service: OpenSubtitles?, private val dir: File, private val account: SubtitleAccountStore) {
+class OnlineSubtitles(private val service: OpenSubtitles?, private val files: SubtitleFiles, private val account: SubtitleAccountStore) {
     val available: Boolean get() = service != null
 
     private val _user = MutableStateFlow(account[KEY_USER])
@@ -72,37 +75,22 @@ class OnlineSubtitles(private val service: OpenSubtitles?, private val dir: File
 
     // ---- Kept downloads ---------------------------------------------------------------------
 
-    suspend fun saved(mediaKey: String): SavedSubtitle? = withContext(Dispatchers.IO) {
-        runCatching {
-            val file = fileFor(mediaKey)
-            if (!file.isFile) return@runCatching null
-            val (head, label, text) = file.readText().split("\n", limit = 3)
-            val (offset, enabled, language) = head.split("|", limit = 3)
-            SavedSubtitle(language, label, text, offset.toLong(), enabled == "1")
-        }.getOrNull()
-    }
+    suspend fun saved(mediaKey: String): SavedSubtitle? = runCatching {
+        val (head, label, text) = files.read(fileFor(mediaKey))!!.split("\n", limit = 3)
+        val (offset, enabled, language) = head.split("|", limit = 3)
+        SavedSubtitle(language, label, text, offset.toLong(), enabled == "1")
+    }.getOrNull()
 
-    suspend fun save(mediaKey: String, subtitle: SavedSubtitle) = withContext(Dispatchers.IO) {
-        // A full storage must not stop the film: the subtitle on screen stays, it is just not kept.
-        runCatching {
-            dir.mkdirs()
-            val file = fileFor(mediaKey)
-            val part = File(dir, file.name + ".part")
-            part.writeText("${subtitle.offsetMs}|${if (subtitle.enabled) 1 else 0}|${subtitle.language}\n${subtitle.label.replace('\n', ' ')}\n${subtitle.text}")
-            if (!part.renameTo(file)) part.delete()
-            dir.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(KEEP).forEach { it.delete() }
-        }
-        Unit
+    /** A full storage must not stop the film: the subtitle on screen stays, it is just not kept. */
+    suspend fun save(mediaKey: String, subtitle: SavedSubtitle) {
+        val head = "${subtitle.offsetMs}|${if (subtitle.enabled) 1 else 0}|${subtitle.language}"
+        runCatching { files.write(fileFor(mediaKey), "$head\n${subtitle.label.replace('\n', ' ')}\n${subtitle.text}") }
     }
 
     /** Media keys can contain stream addresses (with logins), so the file name is only a hash. */
-    private fun fileFor(mediaKey: String): File {
-        val hash = MessageDigest.getInstance("SHA-256").digest(mediaKey.toByteArray())
-        return File(dir, hash.joinToString("") { "%02x".format(java.util.Locale.ROOT, it) } + ".srt")
-    }
+    private fun fileFor(mediaKey: String): String = mediaKey.encodeUtf8().sha256().hex() + ".srt"
 
     private companion object {
-        const val KEEP = 100
         const val KEY_USER = "opensubtitles_user"
         const val KEY_PASSWORD = "opensubtitles_password"
         const val KEY_TOKEN = "opensubtitles_token"

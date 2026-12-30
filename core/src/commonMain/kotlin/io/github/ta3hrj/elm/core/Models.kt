@@ -1,5 +1,7 @@
 package io.github.ta3hrj.elm.core
 
+import kotlinx.serialization.Serializable
+
 /** Where a playlist's channels come from. */
 sealed interface PlaylistSource {
     /** Optional User-Agent some providers require; null uses the app default. */
@@ -26,6 +28,7 @@ sealed interface PlaylistSource {
 }
 
 /** One live channel, independent of the source format. */
+@Serializable
 data class Channel(
     val name: String,
     val group: String,
@@ -67,6 +70,7 @@ data class XtreamAccount(
 enum class VodKind { MOVIE, SERIES }
 
 /** A film or a series from an Xtream account. */
+@Serializable
 data class VodItem(
     val kind: VodKind,
     /** Xtream stream_id (films) or series_id. */
@@ -96,6 +100,7 @@ data class MovieInfo(
     val tmdbId: Int? = null,
 )
 
+@Serializable
 data class Episode(
     val id: String,
     val season: Int,

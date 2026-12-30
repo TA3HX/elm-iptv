@@ -16,13 +16,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private let app = ElmApp(player: VlcPlayer())
+    private let device = PhoneDevice()
+    private lazy var app = ElmApp(player: VlcPlayer(), device: device, cipher: PhoneCipher())
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = .dark
-        window.rootViewController = RootViewController(app: app)
+        let root = RootViewController(app: app)
+        device.screen = root
+        window.rootViewController = root
         window.makeKeyAndVisible()
         self.window = window
     }

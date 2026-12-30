@@ -7,6 +7,9 @@
 The [iOS workflow](../.github/workflows/ios.yml) builds an unsigned `.ipa` and tries the app in the simulator.
 On a Mac, run the workflow's steps by hand, then open `App/ELM.xcodeproj`.
 
-First version: M3U and Xtream Codes playlists, live channels, categories, favorites, recently watched, search,
-audio and subtitle choice, full screen. Not there yet: guide, films and series, archive, online subtitles,
-IP cameras, backup, recordings.
+M3U and Xtream Codes playlists, live channels, categories, favorites, recently watched, search, TV guide, archive,
+films and series with "continue watching" and "watch later", subtitles from OpenSubtitles.com, IP cameras,
+recording of the channel on screen, and backups that the TV and computer versions read too.
+
+Not there: profiles, PIN, own lists, planned recordings (iOS stops apps in the background) and matching guide
+channels by hand.

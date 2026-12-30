@@ -20,7 +20,7 @@ class PlaceTest {
     fun closingAChannelGoesBackToTheOpenCategory() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val list = m3u(Triple("A", "G", "http://h.example/live/u/p/1.ts"), Triple("B", "G", "http://h.example/live/u/p/2.ts"))
-        val model = AppModel(FakeFiles(), FakeHttp("list" to list), FakeEngine(), scope, Dispatchers.Unconfined, now = { 0L })
+        val model = AppModel(FakeFiles(), FakeHttp("list" to list), FakeEngine(), FakeDevice(), JvmCipher, scope, Dispatchers.Unconfined, now = { 0L })
         runBlocking { model.addPlaylist(SavedPlaylist(0, "L", SavedPlaylist.TYPE_M3U, url = "http://h.example/list")) }
         val scene = ImageComposeScene(400, 800) { App(model) }
         var time = 0L

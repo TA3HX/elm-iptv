@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -42,7 +43,7 @@ import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.mobile.AppModel
 import kotlinx.coroutines.delay
 
-enum class Tab { CHANNELS, FAVORITES, SEARCH, SETTINGS }
+enum class Tab { CHANNELS, FILMS, FAVORITES, SEARCH, SETTINGS }
 
 /** [rotate] turns the screen: true for landscape. */
 @Composable
@@ -69,13 +70,16 @@ fun App(model: AppModel, rotate: (landscape: Boolean) -> Unit = {}, startTab: Ta
 
 @Composable
 private fun Shell(model: AppModel, startTab: Tab) {
-    var tab by rememberSaveable { mutableStateOf(startTab) }
+    var chosen by rememberSaveable { mutableStateOf(startTab) }
+    // A camera list has no films.
+    val tab = if (chosen == Tab.FILMS && model.playlist?.isCameras == true) Tab.CHANNELS else chosen
     val places = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             places.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.CHANNELS -> ChannelsScreen(model)
+                    Tab.FILMS -> VodScreen(model)
                     Tab.FAVORITES -> FavoritesScreen(model)
                     Tab.SEARCH -> SearchScreen(model)
                     Tab.SETTINGS -> SettingsScreen(model)
@@ -88,9 +92,10 @@ private fun Shell(model: AppModel, startTab: Tab) {
         }
         NavigationBar(containerColor = Panel) {
             for (t in Tab.entries) {
+                if (t == Tab.FILMS && model.playlist?.isCameras == true) continue
                 NavigationBarItem(
                     selected = t == tab,
-                    onClick = { tab = t },
+                    onClick = { chosen = t },
                     icon = { Icon(t.icon, contentDescription = null) },
                     label = { Text(t.label, maxLines = 1) },
                 )
@@ -102,6 +107,7 @@ private fun Shell(model: AppModel, startTab: Tab) {
 private val Tab.icon: ImageVector
     get() = when (this) {
         Tab.CHANNELS -> Icons.Filled.LiveTv
+        Tab.FILMS -> Icons.Filled.Movie
         Tab.FAVORITES -> Icons.Filled.Star
         Tab.SEARCH -> Icons.Filled.Search
         Tab.SETTINGS -> Icons.Filled.Settings
@@ -110,6 +116,7 @@ private val Tab.icon: ImageVector
 private val Tab.label: String
     get() = when (this) {
         Tab.CHANNELS -> tx("Kanallar", "Channels")
+        Tab.FILMS -> tx("Filmler", "Films")
         Tab.FAVORITES -> tx("Favoriler", "Favorites")
         Tab.SEARCH -> tx("Ara", "Search")
         Tab.SETTINGS -> tx("Ayarlar", "Settings")
