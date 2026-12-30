@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.desktop.ui
 
+import io.github.ta3hrj.elm.core.readBackupText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -468,7 +469,7 @@ private fun BackupSetting(state: AppState) {
             }) { Text(tx("Yedek al…", "Back up…")) }
             OutlinedButton(onClick = {
                 val path = chooseFile(tx("Yedek dosyası seçin", "Choose a backup file")) ?: return@OutlinedButton
-                val text = runCatching { java.io.File(path).readText() }.getOrElse { state.message = it.message; return@OutlinedButton }
+                val text = runCatching { java.io.File(path).inputStream().use { it.readBackupText() } }.getOrElse { state.message = it.message; return@OutlinedButton }
                 restore(text, null)
             }) { Text(tx("Yedekten geri yükle…", "Restore a backup…")) }
         }

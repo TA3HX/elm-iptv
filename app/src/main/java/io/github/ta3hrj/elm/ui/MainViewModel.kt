@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.ui
 
+import io.github.ta3hrj.elm.data.BackupTransfer
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -918,21 +919,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun backupFiles(): List<java.io.File> = container.backup.listBackups()
 
-    /** Starts the home-network page for moving backups to/from a phone; returns its address. */
-    fun startBackupTransfer(): String? {
-        val transfer = container.backupTransfer
-        transfer.onRestored = { text ->
-            _message.value = text
-            viewModelScope.launch {
-                playlists.value.orEmpty().filter { it.updatedAt == 0L }.forEach { refresh(it.id, quiet = true) }
-            }
-        }
-        return transfer.start()
+    private val _transfer = MutableStateFlow<BackupTransfer.Session?>(null)
+    /** The home-network page while it is served. */
+    val transfer: StateFlow<BackupTransfer.Session?> = _transfer.asStateFlow()
+
+    private val _receivedBackup = MutableStateFlow<String?>(null)
+    /** A backup sent from a phone, waiting for the user's yes. */
+    val receivedBackup: StateFlow<String?> = _receivedBackup.asStateFlow()
+
+    /** Starts the home-network page for [purpose]; false when the TV has no network address. */
+    fun startTransfer(purpose: BackupTransfer.Purpose): Boolean {
+        val server = container.backupTransfer
+        server.onReceived = { _receivedBackup.value = it }
+        server.onExpired = { _transfer.value = null }
+        _transfer.value = server.start(purpose)
+        return _transfer.value != null
     }
 
-    fun stopBackupTransfer() {
-        container.backupTransfer.onRestored = null
+    fun stopTransfer() {
         container.backupTransfer.stop()
+        _transfer.value = null
+    }
+
+    fun dropReceivedBackup() {
+        _receivedBackup.value = null
     }
 
     fun deleteBackup(file: java.io.File) = viewModelScope.launch {
@@ -954,7 +964,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Where a restore came from, kept while the backup's password is asked. */
-    data class RestoreSource(val file: java.io.File?, val url: String?, val uri: android.net.Uri?)
+    data class RestoreSource(val file: java.io.File?, val url: String?, val uri: android.net.Uri?, val text: String?)
 
     private val _restoreNeedsPassword = MutableStateFlow<RestoreSource?>(null)
     val restoreNeedsPassword: StateFlow<RestoreSource?> = _restoreNeedsPassword.asStateFlow()
@@ -963,16 +973,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _restoreNeedsPassword.value = null
     }
 
-    fun restoreBackup(file: java.io.File?, url: String?, uri: android.net.Uri? = null, password: String? = null) = viewModelScope.launch {
+    fun restoreBackup(file: java.io.File?, url: String?, uri: android.net.Uri? = null, password: String? = null, text: String? = null) = viewModelScope.launch {
         _restoreNeedsPassword.value = null
         _message.value = runCatching {
             when {
+                text != null -> container.backup.restoreText(text, password)
                 uri != null -> container.backup.restoreUri(uri, password)
                 file != null -> container.backup.restoreFile(file, password)
                 else -> container.backup.restoreUrl(url.orEmpty(), password)
             }
         }.onFailure {
-            if (it is io.github.ta3hrj.elm.data.BackupPasswordNeeded) _restoreNeedsPassword.value = RestoreSource(file, url, uri)
+            if (it is io.github.ta3hrj.elm.data.BackupPasswordNeeded) _restoreNeedsPassword.value = RestoreSource(file, url, uri, text)
         }.fold(
             { text ->
                 // Download the playlists that were added.

@@ -1,5 +1,7 @@
 package io.github.ta3hrj.elm.mobile
 
+import io.github.ta3hrj.elm.core.Resume
+import kotlinx.coroutines.ensureActive
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,6 +108,12 @@ class AppModel(
         private set
     var recording by mutableStateOf(false)
         private set
+
+    /** How long and how large the running recording is. */
+    var recordedMs by mutableStateOf(0L)
+        private set
+    var recordedBytes by mutableStateOf(0L)
+        private set
     var recordings by mutableStateOf(emptyList<RecordingFile>())
         private set
 
@@ -118,6 +126,8 @@ class AppModel(
         engine.setFill(data.settings.fillScreen)
         playback.onPlaying = ::onPlaying
         playback.onEnded = ::onEnded
+        playback.onFailed = ::stopRecording
+        engine.onRecorded = ::onRecorded
         openPlaylist()
     }
 
@@ -125,9 +135,9 @@ class AppModel(
 
     /** Downloads a new playlist and keeps it only when that works; returns what went wrong, or null. */
     suspend fun addPlaylist(draft: SavedPlaylist): String? {
-        val saved = draft.copy(id = (data.playlists.maxOfOrNull { it.id } ?: 0) + 1)
         return try {
-            val loaded = library.download(saved)
+            val loaded = library.download(draft)
+            val saved = draft.copy(id = data.nextId())
             library.keep(saved.id, loaded.content)
             val fresh = saved.copy(updatedAt = now(), expiresAt = loaded.expiresAt)
             update { it.copy(playlists = it.playlists + fresh, settings = it.settings.copy(activePlaylistId = fresh.id)) }
@@ -155,6 +165,8 @@ class AppModel(
     }
 
     fun setGuide(id: Long, address: String, shiftMinutes: Int) {
+        // A guide from another address must not stay on the screen as if it were the new one.
+        if (id == playlist?.id && playlist?.guideUrl != address.trim()) guide = Guide.EMPTY
         update { d -> d.copy(playlists = d.playlists.map { if (it.id == id) it.copy(guideUrl = address.trim(), guideShiftMinutes = shiftMinutes) else it }) }
         if (id == playlist?.id) loadGuide(refresh = true)
     }
@@ -163,7 +175,7 @@ class AppModel(
     fun addCamera(name: String, url: String): String? {
         Cameras.problem(url)?.let { return it }
         val list = data.playlists.firstOrNull { it.isCameras }
-        val id = list?.id ?: ((data.playlists.maxOfOrNull { it.id } ?: 0) + 1)
+        val id = list?.id ?: data.nextId()
         val text = Cameras.toText(Cameras.add(cameras(), name, url))
         update { d ->
             val lists = if (list == null) d.playlists + SavedPlaylist(id, Cameras.group(), SavedPlaylist.TYPE_CAMERAS, url = text)
@@ -242,6 +254,12 @@ class AppModel(
         val made = withContext(background) { Index.channels(next.live, hideAdult) }
         content = next
         index = made
+    }
+
+    /** Searches the lists and the guide away from the screen's thread; [block] calls what it is given to stop early. */
+    suspend fun <R> search(block: (check: () -> Unit) -> R): R = withContext(background) {
+        val context = coroutineContext
+        block { context.ensureActive() }
     }
 
     private fun loadGuide(refresh: Boolean) {
@@ -441,13 +459,13 @@ class AppModel(
         val id = playlist?.id ?: return
         val position = playback.position
         val duration = playback.duration
-        val done = playback.state == Playback.State.ENDED || (duration > 0 && duration - position < minOf(FINISHED_MARGIN_MS, duration / 10))
+        val what = Resume.of(position, duration, ended = playback.finished)
         val old = data.progress[id].orEmpty()
         val entry = old.firstOrNull { it.item.same(film.item) && it.episode?.id == film.episode?.id }
-        if (entry?.position == position || (entry == null && (done || position < BEGUN_AFTER_MS))) return
+        if (what == Resume.IGNORE || (what == Resume.KEEP && entry?.position == position) || (what == Resume.FORGET && entry == null)) return
         // One entry per series: the episode watched last.
         val others = old.filterNot { it.item.same(film.item) }
-        val next = if (done) others else (listOf(Progress(film.item, film.episode, position, duration)) + others).take(PROGRESS_MAX)
+        val next = if (what == Resume.FORGET) others else (listOf(Progress(film.item, film.episode, position, duration)) + others).take(PROGRESS_MAX)
         update { it.copy(progress = it.progress + (id to next)) }
     }
 
@@ -461,25 +479,62 @@ class AppModel(
         if (recording) return stopRecording()
         if (!canRecord || playback.state != Playback.State.PLAYING) return
         recording = true
+        recordedMs = 0
+        recordedBytes = 0
+        earlierBytes = 0
+        val began = now()
         record()
+        recordingClock = scope.launch {
+            var silentMs = 0L
+            while (true) {
+                delay(1_000)
+                recordedMs = now() - began
+                // During a break there is nothing to write.
+                if (playback.state != Playback.State.PLAYING) continue
+                val written = engine.recordedBytes()
+                recordedBytes = earlierBytes + written
+                silentMs = if (written > 0) 0 else silentMs + 1_000
+                if (silentMs >= RECORDING_SILENT_MS) stopRecording()
+            }
+        }
     }
+
+    private var recordingClock: Job? = null
+
+    /** Files whose end has not been reported yet, and those of this recording that were kept. */
+    private var openParts = 0
+    private var keptParts = 0
+    private var earlierBytes = 0L
 
     private fun record() {
         val live = watching as? Watching.Live ?: return
         val t = dateParts(now())
         val stamp = listOf(t.year, t.month, t.day).joinToString("-") { two(it) } + " " + listOf(t.hour, t.minute, t.second).joinToString(".") { two(it) }
         val name = live.channel.name.map { if (it.isLetterOrDigit() || it in " -+()") it else '_' }.joinToString("").trim().take(60)
-        if (!engine.startRecording("$name $stamp")) {
-            recording = false
-            message = tx("Kayıt başlatılamadı.", "Could not start recording.")
-        }
+        earlierBytes = recordedBytes
+        if (engine.startRecording("$name $stamp")) openParts++ else stopRecording()
     }
 
     private fun stopRecording() {
         if (!recording) return
         recording = false
+        recordingClock?.cancel()
         engine.stopRecording()
-        message = tx("Kayıt durdu. Ayarlar → Kayıtlar'da.", "Recording stopped. It is in Settings → Recordings.")
+        reportRecording()
+    }
+
+    private fun onRecorded(kept: Boolean) {
+        openParts--
+        if (kept) keptParts++
+        reportRecording()
+    }
+
+    /** Says "saved" only when a file is really there. */
+    private fun reportRecording() {
+        if (recording || openParts > 0) return
+        message = if (keptParts > 0) tx("Kayıt kaydedildi: Ayarlar → Kayıtlar.", "Recording saved: Settings → Recordings.")
+        else tx("Kayıt yapılamadı: dosyaya hiçbir şey yazılmadı.", "Nothing was recorded: no file was written.")
+        keptParts = 0
     }
 
     fun readRecordings() {
@@ -574,11 +629,12 @@ class AppModel(
         const val REFRESH_AFTER_MS = 12 * 3_600_000L
 
         /** Off in an App Store build: Apple does not allow saving streams without the owner's permission. */
-        const val RECORDING = true
+        const val RECORDING = !APP_STORE
         private const val PROGRESS_MAX = 50
         private const val SAVE_EVERY_MS = 10_000L
-        private const val BEGUN_AFTER_MS = 30_000L
-        private const val FINISHED_MARGIN_MS = 4 * 60_000L
+
+        /** A recording that has written nothing after this time has failed. */
+        private const val RECORDING_SILENT_MS = 10_000L
 
         /** "2026-12-30 21.05.00.ts" at the end of a recording's name. */
         private const val STAMP_LENGTH = 22

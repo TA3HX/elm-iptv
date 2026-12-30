@@ -1,5 +1,8 @@
 package io.github.ta3hrj.elm.mobile
 
+import okio.Buffer
+import okio.Source
+import okio.buffer
 import io.github.ta3hrj.elm.core.Catchup
 import io.github.ta3hrj.elm.core.Channel
 import io.github.ta3hrj.elm.core.EpgChannelRef
@@ -42,7 +45,27 @@ data class Content(
 )
 
 @Serializable
-private data class KeptGuide(val at: Long, val links: Map<String, String>, val programmes: List<EpgProgramme>)
+private data class KeptGuide(
+    val at: Long,
+    val links: Map<String, String>,
+    val programmes: List<EpgProgramme>,
+    /** Where it is from: another address must not show this guide as its own. */
+    val urls: List<String> = emptyList(),
+)
+
+/** Asks [check] before every piece and ends a file that unpacks to more than any guide has. */
+private class Watched(private val from: Source, private val check: () -> Unit) : Source by from {
+    private var left = MAX_UNPACKED_BYTES
+
+    override fun read(sink: Buffer, byteCount: Long): Long {
+        check()
+        return from.read(sink, byteCount).also { if (it > 0) left -= it; if (left < 0) throw IOException("the guide is too large") }
+    }
+
+    private companion object {
+        const val MAX_UNPACKED_BYTES = 2_000_000_000L
+    }
+}
 
 /** Downloads playlists, films and guides, and keeps them as files. */
 class Library(
@@ -111,21 +134,22 @@ class Library(
         val urls = typed.ifEmpty { content.epgUrls }
         if (urls.isEmpty() || content.live.isEmpty()) return Guide.EMPTY
         val shift = p.guideShiftMinutes * 60_000L
-        val kept = read(guideFile(p.id), KeptGuide.serializer())
+        val kept = read(guideFile(p.id), KeptGuide.serializer())?.takeIf { it.urls == urls }
         if (kept != null && !refresh && now() - kept.at in 0..GUIDE_MAX_AGE_MS) return kept.guide(shift)
         val pastDays = content.live.maxOf { Catchup.availableDays(it.catchupDays, it.catchupType) }.coerceIn(1, 7)
         val channels = content.live.map { EpgChannelRef(it.streamUrl, it.name, it.epgId) }
         val links = LinkedHashMap<String, String>()
         val programmes = ArrayList<EpgProgramme>()
         var problem: PlaylistException? = null
+        val context = coroutineContext
         for (url in urls) {
-            coroutineContext.ensureActive()
+            context.ensureActive()
             try {
                 val result = online {
                     http.download(url, p.userAgent?.ifBlank { null } ?: userAgent) { code, source ->
                         if (code !in 200..299) throw PlaylistException(tx("Yayın akışı indirilemedi: HTTP ", "Guide download failed: HTTP ") + code)
                         GuideReader(maxProgrammes = MAX_PROGRAMMES - programmes.size).import(
-                            SimpleXml(SimpleXml.unzipped(source)), channels, now() - pastDays * DAY_MS, now() + 2 * DAY_MS, alreadyLinked = links.keys,
+                            SimpleXml(Watched(SimpleXml.unzipped(source)) { context.ensureActive() }.buffer()), channels, now() - pastDays * DAY_MS, now() + 2 * DAY_MS, alreadyLinked = links.keys,
                         )
                     }
                 }
@@ -137,7 +161,7 @@ class Library(
         }
         // An old guide is better than none.
         if (links.isEmpty() && problem != null) return kept?.guide(shift) ?: throw problem
-        val fresh = KeptGuide(now(), links, programmes)
+        val fresh = KeptGuide(now(), links, programmes, urls)
         write(guideFile(p.id), KeptGuide.serializer(), fresh)
         return fresh.guide(shift)
     }
@@ -158,7 +182,7 @@ class Library(
 
     /** Not kept when the phone is full; it is downloaded again next time. */
     private suspend fun <T> write(name: String, serializer: KSerializer<T>, value: T) = withContext(background) {
-        writing.withLock { runCatching { files.write(name, json.encodeToString(serializer, value)) } }
+        writing.withLock { runCatching { files.write(name, json.encodeToString(serializer, value), replaceable = true) } }
         Unit
     }
 

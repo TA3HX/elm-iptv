@@ -117,7 +117,7 @@ object EpgNames {
  * inside a time window, so even very large provider guides fit in memory.
  */
 class GuideReader(
-    val maxProgrammes: Int = 200_000,
+    val maxProgrammes: Int = MAX_PROGRAMMES,
     private val maxDescriptionLength: Int = 300,
 ) {
 
@@ -291,6 +291,9 @@ class GuideReader(
     }
 
     companion object {
+        /** For one playlist, all its guide addresses together. */
+        const val MAX_PROGRAMMES = 200_000
+
         // Compiled once: readText runs for every title and description of a guide (hundreds of thousands).
         private val WHITESPACE = Regex("\\s+")
     }

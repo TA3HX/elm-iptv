@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.mobile
 
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
@@ -47,13 +48,19 @@ interface NativePlayer {
     fun duration(): Long
     fun seek(ms: Long)
     fun startRecording(name: String): Boolean
+
+    /** Called on the main thread once for every started recording: whether its file was really kept. */
+    var onRecorded: ((Boolean) -> Unit)?
+    fun recordedBytes(): Long
     fun stopRecording()
 }
 
 private class NativeEngine(private val native: NativePlayer) : VideoEngine {
     override var onEvent: (VideoEngine.Event) -> Unit = {}
+    override var onRecorded: (Boolean) -> Unit = {}
 
     init {
+        native.onRecorded = { onRecorded(it) }
         native.onEvent = { name ->
             when (name) {
                 "playing" -> onEvent(VideoEngine.Event.PLAYING)
@@ -75,6 +82,7 @@ private class NativeEngine(private val native: NativePlayer) : VideoEngine {
     override fun duration(): Long = native.duration()
     override fun seek(ms: Long) = native.seek(ms)
     override fun startRecording(name: String): Boolean = native.startRecording(name)
+    override fun recordedBytes(): Long = native.recordedBytes()
     override fun stopRecording() = native.stopRecording()
 
     @Composable
@@ -114,10 +122,12 @@ private class AppFiles : Files {
 
     override fun read(name: String): String? = NSString.stringWithContentsOfURL(file(name), NSUTF8StringEncoding, null)
 
-    override fun write(name: String, text: String) {
+    override fun write(name: String, text: String, replaceable: Boolean) {
         @Suppress("CAST_NEVER_SUCCEEDS")
         val ok = (text as NSString).writeToURL(file(name), atomically = true, encoding = NSUTF8StringEncoding, error = null)
         if (!ok) throw okio.IOException(tx("Dosya yazılamadı", "Could not write the file"))
+        // Written anew every time, so this has to be said again too.
+        if (replaceable) file(name).setResourceValue(true, NSURLIsExcludedFromBackupKey, null)
     }
 
     override fun delete(name: String) {

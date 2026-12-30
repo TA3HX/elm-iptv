@@ -63,7 +63,8 @@ class M3uParserTest {
         assertEquals("Spor 1", channels[0].name)
         assertEquals("Spor", channels[0].group)
         assertEquals("MyPlayer/1.0", channels[0].userAgent)
-        assertEquals("stream.ts", channels[1].name)
+        // The address may hold a login, so only its number is shown.
+        assertEquals(tx("Kanal 02", "Channel 02"), channels[1].name)
         assertEquals(UNGROUPED, channels[1].group)
         assertNull(channels[1].userAgent)
     }

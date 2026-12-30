@@ -45,12 +45,13 @@ class Guide private constructor(
 
     /**
      * Programmes of [streams] whose title contains [query] (case and Turkish letters ignored) that end after
-     * [from], soonest first: the stream address with each.
+     * [from], soonest first: the stream address with each. [check] is called now and then and may throw to stop.
      */
-    fun search(streams: List<String>, query: String, from: Long, limit: Int = 100): List<Pair<String, EpgProgramme>> {
+    fun search(streams: List<String>, query: String, from: Long, limit: Int = 100, check: () -> Unit = {}): List<Pair<String, EpgProgramme>> {
         val q = SearchText.normalize(query)
         if (q.isEmpty()) return emptyList()
         return streams.asSequence()
+            .onEach { check() }
             .flatMap { url -> programmes(url).asSequence().filter { it.stop > from && SearchText.normalize(it.title).contains(q) }.map { url to it } }
             .sortedBy { it.second.start }
             .take(limit)

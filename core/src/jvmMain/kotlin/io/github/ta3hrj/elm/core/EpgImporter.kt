@@ -6,7 +6,7 @@ import java.io.InputStream
 import java.util.zip.GZIPInputStream
 
 /** Reads guides with the platform's own XML parser (see [GuideReader]). */
-class EpgImporter(private val newParser: () -> XmlPullParser, maxProgrammes: Int = 200_000, maxDescriptionLength: Int = 300) {
+class EpgImporter(private val newParser: () -> XmlPullParser, maxProgrammes: Int = GuideReader.MAX_PROGRAMMES, maxDescriptionLength: Int = 300) {
     private val reader = GuideReader(maxProgrammes, maxDescriptionLength)
 
     fun import(

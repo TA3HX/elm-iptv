@@ -1,5 +1,7 @@
 package io.github.ta3hrj.elm.ui
 
+import androidx.lifecycle.compose.LifecycleStartEffect
+import io.github.ta3hrj.elm.data.BackupTransfer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -362,12 +364,7 @@ fun BackupScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             .setType("*/*")
             .resolveActivity(context.packageManager) != null
     }
-    // Phone / computer transfer over the home network, running while this screen is open.
-    var transferUrl by remember { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        transferUrl = viewModel.startBackupTransfer()
-        onDispose { viewModel.stopBackupTransfer() }
-    }
+    val received by viewModel.receivedBackup.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         if (android.os.Build.VERSION.SDK_INT <= 29 &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) !=
@@ -430,19 +427,14 @@ fun BackupScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             Column {
                 Text(
                     tx(
-                        "Aynı ev ağındaki telefon ya da bilgisayarın tarayıcısında bu adresi açın: yedek dosyasını TV'ye gönderebilir (geri yükleme) veya TV'deki yedeği indirebilirsiniz. Adres yalnızca bu ekran açıkken çalışır.",
-                        "Open this address in a browser on a phone or computer on the same home network: you can send a backup file to the TV (restore) or download the TV's backup. It only works while this screen is open.",
+                        "Aynı ev ağındaki telefon ya da bilgisayardan yedek dosyasını TV'ye gönderebilir (geri yükleme) veya TV'deki yedeği parolalı olarak indirebilirsiniz. Aktarım siz başlatınca açılır; bu ekrandan çıkınca ya da 10 dakika sonra kapanır.",
+                        "From a phone or computer on the same home network you can send a backup file to the TV (restore) or download the TV's backup, protected by a password. The transfer opens when you start it and closes when you leave this screen or after 10 minutes.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted2,
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    transferUrl ?: tx("TV ağa bağlı değil.", "The TV is not connected to a network."),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF7FB8FF),
-                )
+                TransferAddress(viewModel, BackupTransfer.Purpose.BACKUP)
             }
         }
         if (hasPicker) item {
@@ -501,8 +493,16 @@ fun BackupScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             title = tx("Yedek parolası", "Backup password"),
             subtitle = tx("Bu yedek parolayla korunuyor.", "This backup is protected by a password."),
             confirmLabel = tx("Geri yükle", "Restore"),
-            onSubmit = { viewModel.restoreBackup(source.file, source.url, source.uri, password = it) },
+            onSubmit = { viewModel.restoreBackup(source.file, source.url, source.uri, password = it, text = source.text) },
             onDismiss = viewModel::cancelRestorePassword,
+        )
+    }
+    received?.let { text ->
+        OptionsDialog(
+            title = tx("Geri yüklensin mi?", "Restore this backup?"),
+            subtitle = tx("Telefondan gelen yedek. Eksik listeler eklenir; mevcut listeler korunur.", "A backup sent from a phone. Missing playlists are added; existing ones are kept."),
+            options = listOf(DialogOption(tx("Geri yükle", "Restore")) { viewModel.dropReceivedBackup(); viewModel.restoreBackup(null, null, text = text) }),
+            onDismiss = viewModel::dropReceivedBackup,
         )
     }
     confirmDelete?.let { file ->
@@ -529,6 +529,29 @@ fun BackupScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             options = listOf(DialogOption(tx("Geri yükle", "Restore")) { viewModel.restoreBackup(file, null) }),
             onDismiss = { confirm = null },
         )
+    }
+}
+
+/** The button that starts the home-network page, then its address (and the password of a downloaded backup). */
+@Composable
+internal fun TransferAddress(viewModel: MainViewModel, purpose: BackupTransfer.Purpose) {
+    val session by viewModel.transfer.collectAsStateWithLifecycle()
+    var offline by remember { mutableStateOf(false) }
+    // Also ends when the app goes to the background.
+    LifecycleStartEffect(purpose) { onStopOrDispose { viewModel.stopTransfer() } }
+    Column {
+        // Stays on the screen after it was pressed, so the remote's focus has a place.
+        OutlinedButton(onClick = { offline = if (session == null) !viewModel.startTransfer(purpose) else { viewModel.stopTransfer(); false } }) {
+            Text(if (session == null) tx("Aktarımı başlat", "Start the transfer") else tx("Aktarımı bitir", "End the transfer"))
+        }
+        if (offline) Text(tx("TV ağa bağlı değil.", "The TV is not connected to a network."), color = Muted2)
+        session?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it.url, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Color(0xFF7FB8FF))
+            it.password?.let { password ->
+                Text(tx("İndirilen yedeğin parolası: ", "Password of the downloaded backup: ") + password, style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
 }
 

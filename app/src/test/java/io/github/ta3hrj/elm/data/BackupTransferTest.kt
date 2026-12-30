@@ -37,10 +37,61 @@ class BackupTransferTest {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> errors += e })
         transfer = BackupTransfer(context, Backup(context, db, OkHttpClient()), scope)
-        val url = transfer.start()
-        assumeNotNull(url) // no network interface on this machine
-        port = Regex(":(\\d+)/").find(url!!)!!.groupValues[1].toInt()
-        key = url.substringAfter("k=")
+        start(BackupTransfer.Purpose.REPORTS)
+    }
+
+    private fun start(purpose: BackupTransfer.Purpose, forMs: Long = BackupTransfer.SESSION_MS): String? {
+        val session = transfer.start(purpose, forMs)
+        assumeNotNull(session) // no network interface on this machine
+        port = Regex(":(\\d+)/").find(session!!.url)!!.groupValues[1].toInt()
+        key = session.url.substringAfter("k=")
+        return session.password
+    }
+
+    private fun addAccount() = kotlinx.coroutines.runBlocking {
+        db.playlists().insert(PlaylistEntity(name = "Test", type = "xtream", url = "http://h.example", username = "demo-user", password = "demo-secret"))
+    }
+
+    private fun send(body: String): String = Socket().use { s ->
+        s.connect(InetSocketAddress("127.0.0.1", port), 3_000)
+        s.soTimeout = 5_000
+        s.getOutputStream().write("POST /restore?k=$key HTTP/1.1\r\nContent-Length: ${body.toByteArray().size}\r\n\r\n$body".toByteArray())
+        s.getInputStream().readBytes().decodeToString()
+    }
+
+    @Test
+    fun reportsGiveNoWayToTheBackup() {
+        addAccount()
+        assertTrue(get("/backup.json?k=$key").startsWith("HTTP/1.1 404"))
+        assertTrue(send("{}").startsWith("HTTP/1.1 404"))
+        assertTrue(!get("/?k=$key").contains("backup.json"))
+    }
+
+    @Test
+    fun theBackupLeavesTheTvEncryptedAndIsOnlyRestoredThere() {
+        addAccount()
+        var received: String? = null
+        transfer.onReceived = { received = it }
+        val password = start(BackupTransfer.Purpose.BACKUP)!!
+        assertTrue(get("/errors.txt?k=$key").startsWith("HTTP/1.1 404"))
+        assertTrue(!get("/?k=$key").contains(password))
+        val answer = get("/backup.json?k=$key")
+        assertTrue(answer.startsWith("HTTP/1.1 200"))
+        assertTrue(!answer.contains("demo-user") && !answer.contains("demo-secret") && !answer.contains(password))
+        val file = answer.substringAfter("\r\n\r\n")
+        assertTrue(BackupCrypto.decrypt(file, password).contains("demo-secret"))
+        assertTrue(send(file).startsWith("HTTP/1.1 200"))
+        assertEquals(file, received)
+    }
+
+    @Test
+    fun theAddressStopsWorkingAfterItsTimeAndWhenTheScreenIsLeft() {
+        start(BackupTransfer.Purpose.BACKUP, forMs = 200)
+        Thread.sleep(800)
+        assertTrue(runCatching { get("/?k=$key") }.isFailure)
+        start(BackupTransfer.Purpose.BACKUP)
+        transfer.stop()
+        assertTrue(runCatching { get("/?k=$key") }.isFailure)
     }
 
     @After

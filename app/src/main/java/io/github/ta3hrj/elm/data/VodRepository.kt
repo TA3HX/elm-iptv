@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.data
 
+import io.github.ta3hrj.elm.core.Resume
 import io.github.ta3hrj.elm.core.tx
 
 import androidx.room.withTransaction
@@ -84,11 +85,10 @@ class VodRepository(
 
     suspend fun saveProgress(playlistId: Long, mediaKey: String, positionMs: Long, durationMs: Long) {
         val profileId = profiles.activeId
-        // Treat the last few minutes (credits) as "finished".
-        if (durationMs > 0 && durationMs - positionMs < FINISHED_MARGIN_MS) {
-            vod.clearProgress(playlistId, profileId, mediaKey)
-        } else if (positionMs > MIN_RESUME_MS) {
-            vod.saveProgress(WatchProgressEntity(profileId, playlistId, mediaKey, positionMs, durationMs, System.currentTimeMillis()))
+        when (Resume.of(positionMs, durationMs)) {
+            Resume.FORGET -> vod.clearProgress(playlistId, profileId, mediaKey)
+            Resume.KEEP -> vod.saveProgress(WatchProgressEntity(profileId, playlistId, mediaKey, positionMs, durationMs, System.currentTimeMillis()))
+            Resume.IGNORE -> Unit
         }
     }
 
@@ -117,11 +117,11 @@ class VodRepository(
 
     /** Keeps the home screen's "continue watching" row current; finished items leave it. */
     suspend fun updateContinue(entry: ContinueWatchingEntity) {
-        val finished = entry.durationMs > 0 && entry.durationMs - entry.positionMs < FINISHED_MARGIN_MS
         val own = entry.copy(profileId = profiles.activeId)
-        when {
-            finished -> library.removeContinue(own.playlistId, own.profileId, own.mediaKey)
-            own.positionMs > MIN_RESUME_MS -> library.saveContinue(own)
+        when (Resume.of(own.positionMs, own.durationMs)) {
+            Resume.FORGET -> library.removeContinue(own.playlistId, own.profileId, own.mediaKey)
+            Resume.KEEP -> library.saveContinue(own)
+            Resume.IGNORE -> Unit
         }
     }
 
@@ -265,8 +265,6 @@ class VodRepository(
 
     companion object {
         const val STALE_AFTER_MS = 24 * 3_600_000L
-        private const val MIN_RESUME_MS = 60_000L
-        private const val FINISHED_MARGIN_MS = 4 * 60_000L
 
         fun movieKey(providerId: String) = "movie:$providerId"
         fun episodeKey(episodeId: String) = "episode:$episodeId"

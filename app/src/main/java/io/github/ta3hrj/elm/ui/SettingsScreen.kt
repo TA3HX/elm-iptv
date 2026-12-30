@@ -707,12 +707,6 @@ private fun SubtitlePreview(style: SubtitleStyle) {
 fun ErrorLogScreen(viewModel: MainViewModel, onBack: () -> Unit) {
     var entries by remember { mutableStateOf(viewModel.crashEntries()) }
     var open by remember { mutableStateOf<io.github.ta3hrj.elm.data.CrashLog.Entry?>(null) }
-    // The same home-network page as Backup: the log can be downloaded on a phone and sent on.
-    var transferUrl by remember { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        transferUrl = viewModel.startBackupTransfer()
-        onDispose { viewModel.stopBackupTransfer() }
-    }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
@@ -758,20 +752,15 @@ fun ErrorLogScreen(viewModel: MainViewModel, onBack: () -> Unit) {
         item {
             Text(
                 tx(
-                    "Uygulama beklenmedik şekilde kapanırsa ayrıntılar burada saklanır (son 10 kayıt). Sorun bildirmek için aynı ev ağındaki telefonda aşağıdaki adresi açıp \"errors.txt\" dosyasını indirin ve gönderin. Uzun izlemede yavaşlama ya da kapanma olduysa \"memory.txt\" dosyasını da gönderin: uygulama 5 dakikada bir bellek kullanımını not eder.",
-                    "If the app closes unexpectedly, the details are kept here (last 10). To report a problem, open the address below on a phone on the same home network, download \"errors.txt\" and send it. If it slowed down or closed after long watching, send \"memory.txt\" too: the app notes its memory use every 5 minutes.",
+                    "Uygulama beklenmedik şekilde kapanırsa ayrıntılar burada saklanır (son 10 kayıt). Sorun bildirmek için aktarımı başlatın, aynı ev ağındaki telefonda çıkan adresi açıp \"errors.txt\" dosyasını indirin ve gönderin. Uzun izlemede yavaşlama ya da kapanma olduysa \"memory.txt\" dosyasını da gönderin: uygulama 5 dakikada bir bellek kullanımını not eder.",
+                    "If the app closes unexpectedly, the details are kept here (last 10). To report a problem, start the transfer, open the address it shows on a phone on the same home network, download \"errors.txt\" and send it. If it slowed down or closed after long watching, send \"memory.txt\" too: the app notes its memory use every 5 minutes.",
                 ),
                 color = SettingsMuted,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
         item {
-            Text(
-                transferUrl ?: tx("TV ağa bağlı değil.", "The TV is not connected to a network."),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF7FB8FF),
-            )
+            TransferAddress(viewModel, io.github.ta3hrj.elm.data.BackupTransfer.Purpose.REPORTS)
         }
         item {
             val memory = remember { viewModel.memorySummary() }

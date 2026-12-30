@@ -10,9 +10,6 @@ final class PhoneDevice: NSObject, Device, UIDocumentPickerDelegate {
     weak var screen: UIViewController?
     private var picked: ((String?) -> Void)?
 
-    /// Backups are small; anything far larger is not one.
-    private static let maxBackupBytes = 20_000_000
-
     func pickText(done: @escaping (String?) -> Void) {
         guard let screen, picked == nil else { return done(nil) }
         picked = done
@@ -26,11 +23,19 @@ final class PhoneDevice: NSObject, Device, UIDocumentPickerDelegate {
         DispatchQueue.global(qos: .userInitiated).async {
             let allowed = url.startAccessingSecurityScopedResource()
             defer { if allowed { url.stopAccessingSecurityScopedResource() } }
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-            let text = size <= Self.maxBackupBytes ? try? String(contentsOf: url, encoding: .utf8) : nil
+            let text = Self.readBackup(url)
             // An unreadable file is answered like any other that is not a backup.
             DispatchQueue.main.async { self.finish(text ?? "") }
         }
+    }
+
+    /// Nil for a file larger than any backup; it is not read further than that.
+    private static func readBackup(_ url: URL) -> String? {
+        let most = Int(BackupLimits.shared.MAX_BYTES)
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let data = try? file.read(upToCount: most + 1), data.count <= most else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(nil) }
@@ -121,14 +126,11 @@ final class Recorder {
         .appendingPathComponent("recording", isDirectory: true)
 
     /// What was being written when the app was closed.
-    static func keepLeftovers() {
-        let folders = (try? FileManager.default.contentsOfDirectory(at: running, includingPropertiesForKeys: nil)) ?? []
-        folders.forEach(finish)
-    }
+    static func keepLeftovers() { contents(running).forEach { _ = keep($0) } }
 
-    /// The folder's name is the recording's.
+    /// The last part of the path is the recording's name; the part before it makes two of the same second different.
     static func begin(_ name: String) -> URL? {
-        let folder = running.appendingPathComponent(name, isDirectory: true)
+        let folder = running.appendingPathComponent(UUID().uuidString, isDirectory: true).appendingPathComponent(name, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return folder
@@ -137,22 +139,65 @@ final class Recorder {
         }
     }
 
-    static func finish(_ folder: URL) {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        var moved = true
-        for (i, file) in files.enumerated() {
-            let name = folder.lastPathComponent + (i == 0 ? "" : " (\(i + 1))")
-            var target = finished.appendingPathComponent(name).appendingPathExtension(file.pathExtension)
-            do {
-                try FileManager.default.moveItem(at: file, to: target)
-                // Large, and can be recorded again: not part of the phone's own backup.
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try? target.setResourceValues(values)
-            } catch {
-                moved = false
+    static func size(_ folder: URL) -> Int64 {
+        contents(folder).reduce(0) { $0 + Int64(size(of: $1)) }
+    }
+
+    /// VLC needs a moment to close the file; `done` hears whether one with something in it was kept.
+    static func finish(_ folder: URL, done: @escaping (Bool) -> Void) {
+        // Also when the app is just going to the background.
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(expirationHandler: end)
+        func attempt(_ left: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if left > 0, size(folder) == 0 { return attempt(left - 1) }
+                done(keep(folder.deletingLastPathComponent()))
+                end()
             }
         }
-        if moved { try? FileManager.default.removeItem(at: folder) }
+        attempt(3)
+    }
+
+    /// Moves the recording in `place` (a folder made by `begin`) to Documents. What cannot be moved stays for the next start.
+    private static func keep(_ place: URL) -> Bool {
+        var kept = false
+        var failed = false
+        for folder in contents(place) {
+            for file in contents(folder) where size(of: file) > 0 {
+                var target = free(folder.lastPathComponent, file.pathExtension)
+                do {
+                    try FileManager.default.moveItem(at: file, to: target)
+                    kept = true
+                    // Large, and can be recorded again: not part of the phone's own backup.
+                    var values = URLResourceValues()
+                    values.isExcludedFromBackup = true
+                    try? target.setResourceValues(values)
+                } catch {
+                    failed = true
+                }
+            }
+        }
+        if !failed { try? FileManager.default.removeItem(at: place) }
+        return kept
+    }
+
+    /// A name that no recording has yet.
+    private static func free(_ name: String, _ type: String) -> URL {
+        var number = 1
+        while true {
+            let target = finished.appendingPathComponent(name + (number == 1 ? "" : " (\(number))")).appendingPathExtension(type)
+            if !FileManager.default.fileExists(atPath: target.path) { return target }
+            number += 1
+        }
+    }
+
+    private static func size(of file: URL) -> Int { (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0 }
+
+    private static func contents(_ folder: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
     }
 }

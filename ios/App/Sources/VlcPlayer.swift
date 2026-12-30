@@ -14,6 +14,9 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     private var recording: URL?
 
     var onEvent: ((String) -> Void)?
+    var onRecorded: ((KotlinBoolean) -> Void)?
+    /// Counts the streams, so a late answer about one is not taken for the next.
+    private var opened = 0
     var view: UIView { container }
 
     override init() {
@@ -26,7 +29,11 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         dropPlayer()
         guard let address = URL(string: url) else {
             // After open() has returned, like every other message.
-            DispatchQueue.main.async { [weak self] in self?.onEvent?("failed") }
+            let current = opened
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.opened == current else { return }
+                self.onEvent?("failed")
+            }
             return
         }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -69,7 +76,8 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         finishRecording()
         guard let player, let folder = Recorder.begin(name) else { return false }
         recording = folder
-        // True means it was refused in some versions of VLCKit and accepted in others; the file itself tells.
+        // True means it was refused in some versions of VLCKit and accepted in others; the file itself tells
+        // (recordedBytes and onRecorded).
         _ = player.startRecording(atPath: folder.path)
         return true
     }
@@ -79,11 +87,12 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         finishRecording()
     }
 
-    /// Moving a file VLC is still closing is safe: both folders are on the same disk.
+    func recordedBytes() -> Int64 { recording.map(Recorder.size) ?? 0 }
+
     private func finishRecording() {
         guard let folder = recording else { return }
         recording = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Recorder.finish(folder) }
+        Recorder.finish(folder) { [weak self] kept in self?.onRecorded?(KotlinBoolean(bool: kept)) }
     }
 
     func audioTracks() -> [Track] {
@@ -122,6 +131,7 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     }
 
     private func dropPlayer() {
+        opened += 1
         player?.delegate = nil
         player?.stop()
         player = nil

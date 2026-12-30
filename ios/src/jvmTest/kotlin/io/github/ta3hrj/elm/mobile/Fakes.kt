@@ -25,7 +25,7 @@ import kotlin.random.Random
 class FakeFiles : Files {
     val files = LinkedHashMap<String, String>()
     override fun read(name: String) = files[name]
-    override fun write(name: String, text: String) { files[name] = text }
+    override fun write(name: String, text: String, replaceable: Boolean) { files[name] = text }
     override fun delete(name: String) { files.remove(name) }
 }
 
@@ -73,7 +73,7 @@ class FakeEngine : VideoEngine {
     var subtitles = emptyList<Track>()
     var subtitle: Int? = null
     override fun open(url: String, userAgent: String, startMs: Long) { opened += url; starts += startMs; at = startMs; isPausedNow = false }
-    override fun close() { closed++ }
+    override fun close() { closed++; stopRecording() }
     override fun setPaused(paused: Boolean) { isPausedNow = paused }
     override fun position() = at
     override fun duration() = length
@@ -84,7 +84,12 @@ class FakeEngine : VideoEngine {
     override fun selectSubtitle(id: Int) { subtitle = id }
     override fun setFill(fill: Boolean) { isFilled = fill }
     override fun startRecording(name: String): Boolean { recorded += name; isRecording = true; return true }
-    override fun stopRecording() { isRecording = false }
+    override fun stopRecording() { if (isRecording) { isRecording = false; ended++ } }
+    var written = 0L
+    /** Recordings that ended and whose file was not reported yet. */
+    var ended = 0
+    override fun recordedBytes() = written
+    override var onRecorded: (Boolean) -> Unit = {}
 
     @Composable
     override fun Surface(modifier: Modifier) = Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF3A6B35), Color(0xFF8AA35A)))))

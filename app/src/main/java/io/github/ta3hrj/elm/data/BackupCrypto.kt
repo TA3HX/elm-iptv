@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.data
 
+import io.github.ta3hrj.elm.core.BackupLimits
 import android.util.Base64
 import io.github.ta3hrj.elm.core.PlaylistException
 import io.github.ta3hrj.elm.core.tx
@@ -50,7 +51,7 @@ object BackupCrypto {
     fun decrypt(text: String, password: String): String {
         val o = JSONObject(text)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        val key = key(password, unb64(o.getString("salt")), o.optInt("iterations", ITERATIONS))
+        val key = key(password, unb64(o.getString("salt")), BackupLimits.checkIterations(o.optInt("iterations", ITERATIONS)))
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, unb64(o.getString("iv"))))
         return try {
             cipher.doFinal(unb64(o.getString("data"))).toString(Charsets.UTF_8)

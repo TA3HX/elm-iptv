@@ -15,6 +15,8 @@
 | Coil 3 | Apache License 2.0 | Coil Contributors; Windows/Linux builds only |
 | vlcj 4 (Java binding to the computer's VLC; Windows/Linux builds only) | **GPL-3.0** | Caprica Software Limited. The desktop builds link it, so they may only be given out under GPL-3.0 (planned for 1.0) or with a commercial vlcj licence. Not part of the Android app. |
 | VLC / libVLC (not shipped; the user's own installation is used) | LGPL-2.1-or-later | VideoLAN |
+| MobileVLCKit 3.7.5 (iPhone / iPad app only) | **LGPL-2.1-or-later** | VideoLAN; the unmodified binary from download.videolan.org (address and SHA-256 in `.github/workflows/ios.yml`), a separate framework inside the app; its licence is in the app as `VLCKit-LICENSE.txt`. Source: https://code.videolan.org/videolan/VLCKit |
+| okio, Ktor client (iPhone / iPad app) | Apache License 2.0 | Square, Inc.; JetBrains s.r.o. |
 
 Apache 2.0 and MIT components require keeping their copyright notices; the About screen lists them.
 

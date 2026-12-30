@@ -1,9 +1,13 @@
 package io.github.ta3hrj.elm.data
 
+import io.github.ta3hrj.elm.core.BackupLimits
 import io.github.ta3hrj.elm.core.tx
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
@@ -18,32 +22,50 @@ import java.net.URLDecoder
 import java.security.SecureRandom
 
 /**
- * Moves backups between the TV and a phone or computer on the same home network, for devices without a
- * file picker (Fire TV): while the Backup screen is open, a small web page is served at the address shown
- * on screen. It can upload a backup file (restore) or download the current backup.
+ * A small web page for a phone or computer on the same home network, for devices without a file picker (Fire TV).
+ * It is served only after the user started it on the TV, for one [Purpose], at the address shown on the screen, and
+ * ends when the screen is left or after [SESSION_MS].
  *
- * Every request must carry the random key that is part of the address, so other devices on the network
- * cannot read the backup (it contains logins). The server stops when the screen is left.
+ * Every request must carry the random key that is part of the address. The page is plain http, so nothing readable
+ * that holds logins leaves the TV: the backup it gives out is encrypted with a password that only the TV's screen
+ * shows, and the password of a backup sent to the TV is typed on the TV.
  */
 class BackupTransfer(private val context: android.content.Context, private val backup: Backup, private val scope: CoroutineScope) {
+    enum class Purpose {
+        /** Error and memory reports (without logins); no way to the backup. */
+        REPORTS,
+        BACKUP,
+    }
+
+    /** [password] opens the backup that is downloaded; null for reports. */
+    data class Session(val url: String, val password: String?)
+
+    private var purpose = Purpose.REPORTS
+    private var password = ""
+    private var timer: Job? = null
     private var server: ServerSocket? = null
     private var job: Job? = null
     private var key = ""
     private var limiter = AttemptLimiter()
     private val connections = java.util.concurrent.Semaphore(MAX_CONNECTIONS)
 
-    /** Called after a backup was restored from the web page, with the result text. */
-    var onRestored: ((String) -> Unit)? = null
+    /** Called with a backup that was sent to the TV; restoring it is asked there. */
+    var onReceived: ((String) -> Unit)? = null
 
-    /** Starts serving and returns the address to open, or null when the TV has no network address. */
-    fun start(): String? {
+    /** Called when the time is over. */
+    var onExpired: (() -> Unit)? = null
+
+    /** Starts serving; null when the TV has no network address. */
+    fun start(purpose: Purpose, forMs: Long = SESSION_MS): Session? {
         stop()
         val ip = localAddress() ?: return null
         val socket = PORTS.firstNotNullOfOrNull { port ->
             runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(port)) } }.getOrNull()
         } ?: runCatching { ServerSocket(0) }.getOrNull() ?: return null
         server = socket
-        key = randomKey()
+        key = randomText(KEY_LENGTH)
+        this.purpose = purpose
+        password = randomText(PASSWORD_LENGTH)
         limiter = AttemptLimiter()
         job = scope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -69,10 +91,17 @@ class BackupTransfer(private val context: android.content.Context, private val b
                 }
             }
         }
-        return "http://${ip}:${socket.localPort}/?k=$key"
+        timer = scope.launch {
+            delay(forMs)
+            onExpired?.invoke()
+            stop()
+        }
+        return Session("http://${ip}:${socket.localPort}/?k=$key", password.takeIf { purpose == Purpose.BACKUP })
     }
 
     fun stop() {
+        timer?.cancel()
+        timer = null
         job?.cancel()
         job = null
         runCatching { server?.close() }
@@ -126,69 +155,59 @@ class BackupTransfer(private val context: android.content.Context, private val b
             return
         }
         limiter.succeeded()
+        val reports = purpose == Purpose.REPORTS
         when {
             method == "GET" && path == "/" -> respond(200, "text/html; charset=utf-8", page().toByteArray())
-            method == "GET" && path == "/backup.json" -> {
-                val json = backup.exportJson().toByteArray()
+            !reports && method == "GET" && path == "/backup.json" -> {
+                val json = BackupCrypto.encrypt(backup.exportJson(), password).toByteArray()
                 respond(200, "application/json; charset=utf-8", json, "Content-Disposition: attachment; filename=\"elm-iptv-backup.json\"\r\n")
             }
-            method == "GET" && path == "/errors.txt" -> {
+            reports && method == "GET" && path == "/errors.txt" -> {
                 val text = CrashLog.entries(context).joinToString("\n\n" + "=".repeat(60) + "\n\n") { runCatching { io.github.ta3hrj.elm.core.Redact.text(it.file.readText()) }.getOrElse { "" } }
                     .ifEmpty { tx("Kayıtlı hata yok.", "No errors recorded.") }
                 respond(200, "text/plain; charset=utf-8", text.toByteArray(), "Content-Disposition: attachment; filename=\"elm-iptv-errors.txt\"\r\n")
             }
-            method == "GET" && path == "/memory.txt" -> {
+            reports && method == "GET" && path == "/memory.txt" -> {
                 val text = MemoryLog.text(context).ifEmpty { tx("Henüz bellek kaydı yok.", "No memory samples yet.") }
                 respond(200, "text/plain; charset=utf-8", text.toByteArray(), "Content-Disposition: attachment; filename=\"elm-iptv-memory.txt\"\r\n")
             }
-            method == "POST" && path == "/restore" -> {
+            !reports && method == "POST" && path == "/restore" -> {
                 val length = headers["content-length"]?.toIntOrNull() ?: -1
-                if (length !in 1..MAX_UPLOAD) {
+                if (length !in 1..BackupLimits.MAX_BYTES) {
                     respond(413, "text/plain; charset=utf-8", tx("Dosya boş ya da çok büyük.", "The file is empty or too large.").toByteArray())
                     return
                 }
                 val body = readExactly(input, length) ?: return
-                val password = headers["x-backup-password"]?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }?.ifEmpty { null }
-                val result = runCatching { backup.restoreText(body.decodeToString(), password) }
-                    .fold(
-                        { it },
-                        {
-                            if (it is BackupPasswordNeeded) {
-                                tx("Bu yedek parolalı: parolayı yazıp yeniden gönderin.", "This backup has a password: enter it and send again.")
-                            } else {
-                                tx("Geri yüklenemedi: ", "Restore failed: ") + (it.message ?: it.javaClass.simpleName)
-                            }
-                        },
-                    )
-                onRestored?.invoke(result)
-                respond(200, "text/plain; charset=utf-8", result.toByteArray())
+                // The screen may have been left while the file was on its way.
+                currentCoroutineContext().ensureActive()
+                onReceived?.invoke(body.decodeToString())
+                respond(200, "text/plain; charset=utf-8", tx("Yedek TV'ye ulaştı. Geri yüklemeyi TV'de onaylayın.", "The TV has the backup. Confirm the restore on the TV.").toByteArray())
             }
             else -> respond(404, "text/plain; charset=utf-8", "Not found".toByteArray())
         }
     }
 
     private fun page(): String {
+        val reports = purpose == Purpose.REPORTS
         fun js(s: String) = s.replace("\\", "\\\\").replace("'", "\\'")
         val lang = tx("tr", "en")
-        val title = tx("ELM IPTV · Yedek aktarımı", "ELM IPTV · Backup transfer")
-        val subtitle = tx("Telefondan yedek aktarımı", "Backup transfer from your phone")
+        val title = if (reports) tx("ELM IPTV · Hata raporu", "ELM IPTV · Error report") else tx("ELM IPTV · Yedek aktarımı", "ELM IPTV · Backup transfer")
+        val subtitle = if (reports) tx("Hata raporu", "Error report") else tx("Telefondan yedek aktarımı", "Backup transfer from your phone")
         val intro = tx(
-            "Bu sayfa televizyonunuzdaki ELM IPTV'ye bağlı. TV'de Yedekleme ekranı açık kaldığı sürece çalışır.",
-            "This page is connected to ELM IPTV on your TV. It works for as long as the Backup screen stays open on the TV.",
+            "Bu sayfa televizyonunuzdaki ELM IPTV'ye bağlı. TV'de adresin göründüğü ekran açık kaldıkça, en çok 10 dakika çalışır.",
+            "This page is connected to ELM IPTV on your TV. It works while the screen with the address stays open on the TV, for 10 minutes at most.",
         )
         val upload = tx("Yedeği TV'ye gönder", "Send a backup to the TV")
         val uploadHint = tx(
-            "Telefonunuzdaki yedek dosyasını seçin. TV listeleri, favorileri ve ayarları bu dosyadan geri yükler.",
-            "Pick the backup file on your phone. The TV restores playlists, favourites and settings from it.",
+            "Telefonunuzdaki yedek dosyasını seçin. TV onayınızı ister; yedek parolalıysa parolasını da TV'de sorar.",
+            "Pick the backup file on your phone. The TV asks you to confirm and, if the backup has a password, asks for it there.",
         )
         val choose = tx("Yedek dosyası (.json)", "Backup file (.json)")
-        val passwordLabel = tx("Parola", "Password")
-        val passwordHint = tx("Yedeği parolayla aldıysanız", "Only if the backup has one")
         val send = tx("TV'ye gönder", "Send to TV")
         val download = tx("TV'deki yedeği telefona alın", "Save the TV's backup to your phone")
         val downloadHint = tx(
-            "TV'nin şu anki yedeğini indirip saklayın. Yeni bir cihaza geçerken işinize yarar.",
-            "Download the TV's current backup and keep it. It comes in handy when you move to a new device.",
+            "Dosya, TV ekranında adresin altında yazan parolayla şifrelenir. Parolayı not edin; onsuz yedek açılmaz.",
+            "The file is encrypted with the password shown under the address on the TV. Write it down; the backup cannot be opened without it.",
         )
         val downloadButton = tx("Yedeği indir", "Download backup")
         val errors = tx("Sorun mu var?", "Something wrong?")
@@ -197,12 +216,26 @@ class BackupTransfer(private val context: android.content.Context, private val b
             "When you report a problem, please attach these two files:",
         )
         val note = tx(
-            "Yedek dosyasında IPTV hesaplarınızın kullanıcı adı ve şifresi bulunur. Dosyayı kimseyle paylaşmayın.",
-            "The backup file holds the user names and passwords of your IPTV accounts. Don't share it with anyone.",
+            "Yedekte IPTV hesaplarınızın kullanıcı adı ve şifresi bulunur. Parolasız bir yedeği yalnızca güvendiğiniz bir ağda gönderin; dosyayı kimseyle paylaşmayın.",
+            "A backup holds the user names and passwords of your IPTV accounts. Send one without a password only on a network you trust, and don't share the file.",
         )
         val pick = js(tx("Önce yedek dosyasını seçin.", "Pick the backup file first."))
         val sending = js(tx("Gönderiliyor…", "Sending…"))
-        val offline = js(tx("TV'ye ulaşılamadı. Yedekleme ekranı hâlâ açık mı?", "Couldn't reach the TV. Is the Backup screen still open?"))
+        val offline = js(tx("TV'ye ulaşılamadı. Adresin göründüğü ekran hâlâ açık mı?", "Couldn't reach the TV. Is the screen with the address still open?"))
+        val content = if (reports) {
+            """<div class="box"><h2>$errors</h2><p class="hint">$errorsHint</p><a class="btn" href="/errors.txt?k=$key">errors.txt</a><a class="btn" href="/memory.txt?k=$key">memory.txt</a></div>"""
+        } else {
+            """<div class="box"><h2>$upload</h2><p class="hint">$uploadHint</p>
+<label for="f">$choose</label><input type="file" id="f" accept=".json,application/json,text/plain">
+<button class="btn primary" id="s">$send</button><div id="r"></div></div>
+<div class="box"><h2>$download</h2><p class="hint">$downloadHint</p><a class="btn" href="/backup.json?k=$key">$downloadButton</a></div>
+<p class="note">$note</p>
+<script>
+document.getElementById('s').onclick=async()=>{const f=document.getElementById('f').files[0];const r=document.getElementById('r');
+if(!f){r.textContent='$pick';return}r.textContent='$sending';try{const t=await f.text();
+const x=await fetch('/restore?k=$key',{method:'POST',headers:{'Content-Type':'application/json'},body:t});r.textContent=await x.text()}catch(e){r.textContent='$offline'}}
+</script>"""
+        }
         return """<!doctype html><html lang="$lang"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0a0e16"><title>$title</title><style>
 *{box-sizing:border-box}
@@ -227,18 +260,8 @@ input::file-selector-button{font:inherit;font-size:14px;color:#eef2f8;background
 <div class="top"><svg width="40" height="40" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#3b7cff"/><stop offset="1" stop-color="#44d0ff"/></linearGradient></defs><path d="M39 12A19 19 0 1 0 43 24" fill="none" stroke="url(#g)" stroke-width="4.5" stroke-linecap="round"/><circle cx="24" cy="24" r="12" fill="url(#g)"/><path d="M21 18.5v11l9-5.5z" fill="#fff"/><circle cx="37.5" cy="8.5" r="3.2" fill="#ff5a6a"/></svg>
 <div><b>ELM IPTV</b><span>$subtitle</span></div></div>
 <p class="intro">$intro</p>
-<div class="box"><h2>$upload</h2><p class="hint">$uploadHint</p>
-<label for="f">$choose</label><input type="file" id="f" accept=".json,application/json,text/plain">
-<label for="pw">$passwordLabel</label><input type="password" id="pw" autocomplete="off" placeholder="$passwordHint">
-<button class="btn primary" id="s">$send</button><div id="r"></div></div>
-<div class="box"><h2>$download</h2><p class="hint">$downloadHint</p><a class="btn" href="/backup.json?k=$key">$downloadButton</a></div>
-<div class="box"><h2>$errors</h2><p class="hint">$errorsHint</p><a class="btn" href="/errors.txt?k=$key">errors.txt</a><a class="btn" href="/memory.txt?k=$key">memory.txt</a></div>
-<p class="note">$note</p>
-</main><script>
-document.getElementById('s').onclick=async()=>{const f=document.getElementById('f').files[0];const r=document.getElementById('r');
-if(!f){r.textContent='$pick';return}r.textContent='$sending';try{const t=await f.text();
-const x=await fetch('/restore?k=$key',{method:'POST',headers:{'Content-Type':'application/json','X-Backup-Password':encodeURIComponent(document.getElementById('pw').value)},body:t});r.textContent=await x.text()}catch(e){r.textContent='$offline'}}
-</script></body></html>"""
+$content
+</main></body></html>"""
     }
 
     private fun readLine(input: InputStream): String? {
@@ -273,18 +296,20 @@ const x=await fetch('/restore?k=$key',{method:'POST',headers:{'Content-Type':'ap
             .firstOrNull()?.hostAddress
     }.getOrNull()
 
-    private fun randomKey(): String {
+    private fun randomText(length: Int): String {
         val chars = "abcdefghjkmnpqrstuvwxyz23456789"
         val random = SecureRandom()
-        // 8 characters of 31 (about 40 bits); with the lock-out below, guessing it is not practical.
-        return (1..KEY_LENGTH).map { chars[random.nextInt(chars.length)] }.joinToString("")
+        // 8 characters of 31 are about 40 bits; with the lock-out, guessing the key is not practical.
+        return (1..length).map { chars[random.nextInt(chars.length)] }.joinToString("")
     }
 
-    private companion object {
-        val PORTS = 8090..8099
-        const val MAX_UPLOAD = 5 * 1024 * 1024
-        const val KEY_LENGTH = 8
+    companion object {
+        private val PORTS = 8090..8099
+        private const val KEY_LENGTH = 8
+        /** The file can be tried offline, so longer than the key. */
+        private const val PASSWORD_LENGTH = 12
+        const val SESSION_MS = 10 * 60_000L
         /** At most this many requests are served at the same time; more are dropped (nobody needs more). */
-        const val MAX_CONNECTIONS = 6
+        private const val MAX_CONNECTIONS = 6
     }
 }

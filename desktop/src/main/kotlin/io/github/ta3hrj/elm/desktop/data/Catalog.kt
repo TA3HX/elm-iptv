@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.desktop.data
 
+import io.github.ta3hrj.elm.core.GuideReader
 import io.github.ta3hrj.elm.core.Channel
 import io.github.ta3hrj.elm.core.EpgChannelRef
 import io.github.ta3hrj.elm.core.EpgImporter
@@ -130,7 +131,7 @@ class Catalog(
             for (url in urls) {
                 try {
                     val result = loader.openGuide(url, userAgent(playlist)) { input ->
-                        EpgImporter({ KXmlParser() }).import(input, refs, now - pastDays * DAY_MS, now + 3 * DAY_MS, alreadyLinked = links.keys)
+                        EpgImporter({ KXmlParser() }, GuideReader.MAX_PROGRAMMES - programmes.size).import(input, refs, now - pastDays * DAY_MS, now + 3 * DAY_MS, alreadyLinked = links.keys)
                     }
                     result.links.forEach { links[it.streamUrl] = it.epgKey }
                     programmes += result.programmes

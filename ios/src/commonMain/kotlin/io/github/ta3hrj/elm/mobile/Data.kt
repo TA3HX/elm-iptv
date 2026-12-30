@@ -79,8 +79,14 @@ data class MobileData(
     val watchlist: Map<Long, List<WatchItem>> = emptyMap(),
     /** Playlist id → films and episodes begun, newest first. */
     val progress: Map<Long, List<Progress>> = emptyMap(),
+    /** The highest id of a removed playlist. */
+    val lastId: Long = 0,
 ) {
+    /** Never used before, so files of a removed playlist cannot be taken for those of a new one. */
+    fun nextId(): Long = maxOf(lastId, playlists.maxOfOrNull { it.id } ?: 0) + 1
+
     fun without(id: Long) = copy(
+        lastId = maxOf(lastId, id),
         playlists = playlists.filter { it.id != id },
         favorites = favorites - id, recent = recent - id, watchlist = watchlist - id, progress = progress - id,
     )
@@ -89,7 +95,9 @@ data class MobileData(
 /** Small text files in the app's private folder. */
 interface Files {
     fun read(name: String): String?
-    fun write(name: String, text: String)
+
+    /** [replaceable]: can be downloaded again, so it is not part of the phone's own backup. */
+    fun write(name: String, text: String, replaceable: Boolean = false)
     fun delete(name: String)
 }
 

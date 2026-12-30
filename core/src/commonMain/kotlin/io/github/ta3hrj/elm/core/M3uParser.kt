@@ -58,7 +58,7 @@ object M3uParser {
                     val info = pendingInfo
                     if (isStreamUrl(line)) {
                         channels += Channel(
-                            name = info?.name?.ifBlank { null } ?: line.substringAfterLast('/'),
+                            name = info?.name?.takeIf { it.isNotBlank() && "://" !in it } ?: nameFrom(line, channels.size + 1),
                             group = info?.attributes?.get("group-title")?.trim()?.ifEmpty { null }
                                 ?: pendingGroup
                                 ?: UNGROUPED,
@@ -116,6 +116,22 @@ object M3uParser {
         val displayName = name.ifEmpty { attributes["tvg-name"].orEmpty() }
         return ExtInf(attributes, displayName)
     }
+
+    /**
+     * A name for a channel the list does not name. The address can hold a login or a token, and names are shown,
+     * shared and used for recordings: only a plain file name such as "news.ts" is taken from it.
+     */
+    private fun nameFrom(url: String, number: Int): String {
+        val file = url.substringBefore('?').substringBefore('#').substringAfter("://").substringAfter('/', "").substringAfterLast('/')
+        val name = file.substringBeforeLast('.', "")
+        val plain = file.substringAfterLast('.').lowercase() in mediaFiles && plainName.matches(name) && name.lowercase() !in commonFiles
+        return if (plain) name else tx("Kanal ", "Channel ") + number.toString().padStart(2, '0')
+    }
+
+    private val mediaFiles = setOf("ts", "m3u8", "mpd", "mp4", "mkv", "avi", "flv", "mp3", "aac")
+    /** Words with at most a short number, so not an id, a user name with a password or a token. */
+    private val plainName = Regex("""\p{L}{2,15}([ _-]\p{L}{1,15}){0,3}[ _-]?\d{0,2}""")
+    private val commonFiles = setOf("index", "playlist", "stream", "live", "master", "video", "mono", "chunklist", "manifest", "hls")
 
     private val streamSchemes = setOf("http", "https", "rtmp", "rtmps", "rtsp", "rtp", "udp", "mms")
 

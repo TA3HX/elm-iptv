@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.desktop.data
 
+import io.github.ta3hrj.elm.core.BackupLimits
 import io.github.ta3hrj.elm.core.PlaylistException
 import io.github.ta3hrj.elm.core.tx
 import kotlinx.serialization.json.Json
@@ -254,7 +255,7 @@ object BackupCrypto {
     fun decrypt(text: String, password: String): String {
         val o = Json.parseToJsonElement(text).jsonObject
         fun field(key: String) = o[key]?.jsonPrimitive?.content ?: throw PlaylistException(tx("Yedek dosyası bozuk.", "The backup file is damaged."))
-        val iterations = o["iterations"]?.jsonPrimitive?.intOrNull ?: ITERATIONS
+        val iterations = BackupLimits.checkIterations(o["iterations"]?.jsonPrimitive?.intOrNull ?: ITERATIONS)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(password, unb64(field("salt")), iterations), GCMParameterSpec(128, unb64(field("iv"))))
         return try {

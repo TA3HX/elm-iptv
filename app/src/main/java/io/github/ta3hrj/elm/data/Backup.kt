@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.data
 
+import io.github.ta3hrj.elm.core.readBackupText
 import android.content.ContentValues
 import android.content.Context
 import android.os.Build
@@ -95,7 +96,7 @@ class Backup(private val context: Context, private val db: AppDatabase, private 
         listBackups().map { it.name }.distinct().drop(KEEP).forEach { delete(it) }
     }
 
-    suspend fun restoreFile(file: File, password: String? = null): String = restore(withContext(Dispatchers.IO) { file.readText() }, password)
+    suspend fun restoreFile(file: File, password: String? = null): String = restore(withContext(Dispatchers.IO) { file.inputStream().use { it.readBackupText() } }, password)
 
     /** Restores backup text received another way (e.g. from a phone over the home network). */
     suspend fun restoreText(text: String, password: String? = null): String = restore(text, password)
@@ -106,7 +107,7 @@ class Backup(private val context: Context, private val db: AppDatabase, private 
     /** A file chosen with the system file picker (it can read backups a previous installation left in Downloads). */
     suspend fun restoreUri(uri: android.net.Uri, password: String? = null): String = restore(
         withContext(Dispatchers.IO) {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+            context.contentResolver.openInputStream(uri)?.use { it.readBackupText() }
                 ?: throw PlaylistException(tx("Dosya okunamadı.", "The file could not be read."))
         },
         password,
@@ -117,7 +118,7 @@ class Backup(private val context: Context, private val db: AppDatabase, private 
             val request = Request.Builder().url(url.trim()).build()
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw PlaylistException(tx("Yedek indirilemedi: HTTP ", "Backup download failed: HTTP ") + response.code)
-                response.body!!.string()
+                response.body!!.byteStream().readBackupText()
             }
         }
         return restore(text, password)

@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.data
 
+import io.github.ta3hrj.elm.core.GuideReader
 import io.github.ta3hrj.elm.core.tx
 
 import android.util.Xml
@@ -38,7 +39,6 @@ class GuideRepository(
     private val http: okhttp3.OkHttpClient,
 ) {
     private val epg = db.epg()
-    private val importer = EpgImporter({ Xml.newPullParser() })
 
     private val _updating = MutableStateFlow<Set<Long>>(emptySet())
     /** Playlists whose guide is being downloaded right now. */
@@ -205,7 +205,8 @@ class GuideRepository(
                     try {
                         val linked = links.mapTo(HashSet()) { it.streamUrl }
                         val result = loader.openGuide(url, userAgent) { body ->
-                            importer.import(body, channels, windowStart, windowEnd, alreadyLinked = linked, manual = manual)
+                            // The limit is for all addresses together, so three guides need no more memory than one.
+                            EpgImporter({ Xml.newPullParser() }, GuideReader.MAX_PROGRAMMES - programmes.size).import(body, channels, windowStart, windowEnd, alreadyLinked = linked, manual = manual)
                         }
                         result.sourceChannels.forEach { if (it.id !in sources) sources[it.id] = it.name }
                         links += result.links

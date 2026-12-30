@@ -274,9 +274,100 @@ class FeaturesTest {
         advanceTimeBy(600)
         engine.onEvent(VideoEngine.Event.PLAYING)
         assertEquals(2, engine.recorded.size)
+        engine.written = 5_000_000
+        advanceTimeBy(1_100)
+        assertEquals(5_000_000, model.recordedBytes)
         model.background()
         assertFalse(model.recording || engine.isRecording)
+        // "Saved" is only said when the files are there.
+        assertNull(model.message)
+        assertEquals(2, engine.ended)
+        engine.onRecorded(false)
+        assertNull(model.message)
+        engine.onRecorded(true)
+        assertTrue("saved" in model.message!!)
         model.stopWatching()
+    }
+
+    @Test
+    fun aRecordingThatWritesNothingOrLosesItsStreamEnds() = runTest {
+        val model = withList()
+        model.watch(model.index.all.single(), model.index.all)
+        engine.onEvent(VideoEngine.Event.PLAYING)
+        model.toggleRecording()
+        advanceTimeBy(11_000)
+        assertFalse(model.recording)
+        engine.onRecorded(false)
+        assertTrue("Nothing was recorded" in model.message!!)
+
+        model.toggleRecording()
+        engine.written = 1
+        repeat(5) {
+            engine.onEvent(VideoEngine.Event.FAILED)
+            advanceTimeBy(10_001)
+            runCurrent()
+        }
+        assertEquals(Playback.State.FAILED, model.playback.state)
+        assertFalse(model.recording)
+        model.stopWatching()
+    }
+
+    @Test
+    fun aFilmOfUnknownLengthThatStopsDoesNotStartTheNextEpisode() = runTest {
+        val model = withList()
+        model.loadVod(VodKind.SERIES)
+        settle()
+        val show = model.vod.getValue(VodKind.SERIES).all.single()
+        val episodes = model.seriesInfo(show)!!.seasons.getValue(1)
+        model.watchFilm(Watching.Film(show, episodes[0], episodes.drop(1)))
+        engine.onEvent(VideoEngine.Event.PLAYING)
+        engine.at = 600_000
+        advanceTimeBy(1_000)
+        engine.onEvent(VideoEngine.Event.ENDED)
+        assertEquals(1, engine.opened.size)
+        assertEquals(Playback.State.ENDED, model.playback.state)
+        model.playback.togglePause()
+        assertEquals(600_000, engine.starts.last())
+        model.stopWatching()
+        assertEquals(600_000, model.begun(VodKind.SERIES).single().position)
+    }
+
+    @Test
+    fun theEndIsNoticedAtThePlaceThatWasJustSaved() = runTest {
+        val model = withList()
+        model.loadVod(VodKind.MOVIE)
+        settle()
+        model.watchFilm(Watching.Film(model.vod.getValue(VodKind.MOVIE).all.single()))
+        engine.length = 90_000
+        engine.onEvent(VideoEngine.Event.PLAYING)
+        engine.at = 75_000
+        advanceTimeBy(11_000)
+        assertEquals(75_000, model.begun(VodKind.MOVIE).single().position)
+        engine.onEvent(VideoEngine.Event.ENDED)
+        assertTrue(model.begun(VodKind.MOVIE).isEmpty())
+        model.stopWatching()
+    }
+
+    @Test
+    fun aNewPlaylistNeverGetsAnOldOnesNumberOrGuide() = runTest {
+        val model = withList()
+        val old = model.playlist!!.id
+        model.removePlaylist(old)
+        assertNull(model.addPlaylist(SavedPlaylist(0, "L", SavedPlaylist.TYPE_M3U, url = "http://h.example/list.m3u")))
+        settle()
+        assertTrue(model.playlist!!.id > old)
+        assertTrue("content-${model.playlist!!.id}.json" in files.files)
+        assertTrue("content-$old.json" !in files.files)
+
+        // Another address that cannot be reached: the guide before is not shown as its own, also after a restart.
+        val one = model.index.all.single()
+        assertEquals(2, model.guide.programmes(one.streamUrl).size)
+        model.setGuide(model.playlist!!.id, "http://gone.example/g.xml", 0)
+        settle()
+        assertTrue(model.guide.programmes(one.streamUrl).isEmpty())
+        val again = model()
+        settle()
+        assertTrue(again.guide.programmes(one.streamUrl).isEmpty())
     }
 
     @Test

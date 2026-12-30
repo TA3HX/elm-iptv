@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.desktop
 
+import io.github.ta3hrj.elm.core.Resume
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -761,9 +762,10 @@ class AppState(
 
     /** Remembers where a film stopped; near the end it counts as watched and starts from the beginning next time. */
     fun saveResume(key: String, positionMs: Long, lengthMs: Long) {
-        val finished = lengthMs > 0 && positionMs > lengthMs - 120_000
+        val what = Resume.of(positionMs, lengthMs)
+        if (what == Resume.IGNORE) return
         updateMe { m ->
-            val resume = if (finished || positionMs < 30_000) m.resume - key else m.resume + (key to positionMs)
+            val resume = if (what == Resume.FORGET) m.resume - key else m.resume + (key to positionMs)
             m.copy(resume = if (resume.size > RESUME_MAX) resume.entries.toList().takeLast(RESUME_MAX).associate { it.toPair() } else resume)
         }
     }

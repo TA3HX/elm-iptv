@@ -35,6 +35,12 @@ interface VideoEngine {
     fun startRecording(name: String): Boolean
     fun stopRecording()
 
+    /** What the running recording has written so far. */
+    fun recordedBytes(): Long
+
+    /** Called on the main thread once for every started recording, after it ended: whether its file was really kept. */
+    var onRecorded: (Boolean) -> Unit
+
     @Composable
     fun Surface(modifier: Modifier)
 
@@ -63,7 +69,19 @@ class Playback(private val engine: VideoEngine, private val scope: CoroutineScop
 
     /** The picture of the current stream has started (again, after a break). */
     var onPlaying: () -> Unit = {}
+
+    /** The film was seen to its end; not called when it only stopped. */
     var onEnded: () -> Unit = {}
+
+    /** Given up after several attempts. */
+    var onFailed: () -> Unit = {}
+
+    /** [State.ENDED] at the known end of the film. */
+    var finished = false
+        private set
+
+    /** Where the stream was opened. */
+    private var openedAt = 0L
 
     private var url = ""
     private var userAgent = ""
@@ -113,7 +131,8 @@ class Playback(private val engine: VideoEngine, private val scope: CoroutineScop
             }
             State.FAILED -> again()
             State.ENDED -> {
-                position = 0
+                // One that stopped without a known end goes on there, unless there was nothing left.
+                if (finished || position - openedAt < 1_000) position = 0
                 again()
             }
             else -> Unit
@@ -158,6 +177,8 @@ class Playback(private val engine: VideoEngine, private val scope: CoroutineScop
         pending?.cancel()
         clock?.cancel()
         away = false
+        finished = false
+        openedAt = position
         state = next
         engine.open(url, userAgent, if (film) position else 0)
         // A server that accepts the connection but never sends a picture counts as a failure too.
@@ -181,19 +202,24 @@ class Playback(private val engine: VideoEngine, private val scope: CoroutineScop
                 if (film) follow()
                 onPlaying()
             }
-            VideoEngine.Event.ENDED -> if (film && atEnd()) {
-                stop()
-                state = State.ENDED
-                onEnded()
-            } else {
-                retry()
+            VideoEngine.Event.ENDED -> when {
+                !film || position <= 0 -> retry()
+                // Nobody knows its length: it may be over or cut off, so nothing else starts by itself.
+                duration <= 0 -> {
+                    stop()
+                    state = State.ENDED
+                }
+                duration - position < END_MARGIN_MS -> {
+                    stop()
+                    finished = true
+                    state = State.ENDED
+                    onEnded()
+                }
+                else -> retry()
             }
             VideoEngine.Event.FAILED -> retry()
         }
     }
-
-    /** A film whose length nobody knows is taken to be over when it stops. */
-    private fun atEnd(): Boolean = position > 0 && (duration <= 0 || duration - position < END_MARGIN_MS)
 
     private fun follow() {
         clock?.cancel()
@@ -211,6 +237,7 @@ class Playback(private val engine: VideoEngine, private val scope: CoroutineScop
         stop()
         if (tried >= DELAYS_MS.size) {
             state = State.FAILED
+            onFailed()
             return
         }
         attempt++

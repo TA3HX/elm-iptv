@@ -1,5 +1,8 @@
 package io.github.ta3hrj.elm.desktop.data
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import io.github.ta3hrj.elm.core.PlaylistSource
 import io.github.ta3hrj.elm.core.SubtitleAccountStore
 import kotlinx.serialization.KSerializer
@@ -185,18 +188,21 @@ class Storage(val dir: File) {
     @Synchronized
     fun save(data: AppData) = writeAtomically(dataFile, json.encodeToString(AppData.serializer(), data).toByteArray())
 
+    @OptIn(ExperimentalSerializationApi::class)
     fun <T> writeCache(name: String, serializer: KSerializer<T>, value: T) {
+        // Straight into the compressed form: a guide's text can be a hundred megabytes.
         val bytes = java.io.ByteArrayOutputStream().also { out ->
-            GZIPOutputStream(out).use { it.write(json.encodeToString(serializer, value).toByteArray()) }
+            GZIPOutputStream(out).buffered().use { json.encodeToStream(serializer, value, it) }
         }.toByteArray()
         writeAtomically(File(cacheDir, name), bytes)
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     fun <T> readCache(name: String, serializer: KSerializer<T>): T? {
         val file = File(cacheDir, name)
         if (!file.isFile) return null
         return runCatching {
-            GZIPInputStream(file.inputStream().buffered()).use { json.decodeFromString(serializer, it.readBytes().decodeToString()) }
+            GZIPInputStream(file.inputStream().buffered()).use { json.decodeFromStream(serializer, it) }
         }.getOrNull()
     }
 

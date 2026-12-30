@@ -19,6 +19,9 @@ val openSubtitlesKey: String = System.getenv("ELM_OPENSUBTITLES_KEY").orEmpty().
 }
 require(openSubtitlesKey.all { it.isLetterOrDigit() }) { "The OpenSubtitles key may only have letters and digits" }
 
+// -Pelm.appStore=true makes the App Store variant, without recording (see AppModel.RECORDING).
+val appStore: Boolean = providers.gradleProperty("elm.appStore").orNull == "true"
+
 // The iPhone / iPad app: screens and logic here, the Swift shell (VLC, app start) in ios/App.
 // The JVM target only runs the tests, which also draw the screens to pictures without a Mac.
 kotlin {
@@ -77,11 +80,13 @@ fun writeVersion(): TaskProvider<Task> = tasks.register("writeVersion") {
     val out = layout.buildDirectory.dir("generated/version")
     val version = appVersion
     val key = openSubtitlesKey
+    val store = appStore
     inputs.property("version", version)
     inputs.property("key", key)
+    inputs.property("store", store)
     outputs.dir(out)
     doLast {
-        out.get().asFile.resolve("Version.kt").writeText("package io.github.ta3hrj.elm.mobile\n\nconst val APP_VERSION = \"$version\"\ninternal const val OPENSUBTITLES_KEY = \"$key\"\n")
+        out.get().asFile.resolve("Version.kt").writeText("package io.github.ta3hrj.elm.mobile\n\nconst val APP_VERSION = \"$version\"\ninternal const val OPENSUBTITLES_KEY = \"$key\"\ninternal const val APP_STORE = $store\n")
     }
 }
 

@@ -1,5 +1,6 @@
 package io.github.ta3hrj.elm.mobile
 
+import io.github.ta3hrj.elm.core.BackupLimits
 import io.github.ta3hrj.elm.core.Cameras
 import io.github.ta3hrj.elm.core.PlaylistException
 import io.github.ta3hrj.elm.core.tx
@@ -88,6 +89,7 @@ class Backup(private val cipher: BackupCipher) {
      * @throws PlaylistException for a wrong password or a file that is not a backup
      */
     fun restore(text: String, data: MobileData, password: String): Restored {
+        if (text.length > BackupLimits.MAX_BYTES) throw BackupLimits.tooLarge()
         val outer = parse(text)
         val root = if (outer.text("format") == FORMAT_ENCRYPTED) parse(open(outer, password)) else outer
         if (root.text("format") != FORMAT) throw notABackup()
@@ -99,7 +101,7 @@ class Backup(private val cipher: BackupCipher) {
             val address = o.text("url").orEmpty()
             val user = o.text("username").orEmpty()
             val draft = SavedPlaylist(
-                id = (result.playlists.maxOfOrNull { it.id } ?: 0) + 1,
+                id = result.nextId(),
                 name = o.text("name")?.ifBlank { null } ?: if (type == SavedPlaylist.TYPE_CAMERAS) Cameras.group() else "ELM",
                 type = type,
                 url = if (type == SavedPlaylist.TYPE_XTREAM) "" else address,
@@ -133,9 +135,7 @@ class Backup(private val cipher: BackupCipher) {
 
     private fun open(outer: JsonObject, password: String): String {
         if (password.isEmpty()) throw BackupPasswordNeeded()
-        val iterations = outer.int("iterations") ?: ITERATIONS
-        // A made-up file must not keep the phone busy for hours.
-        if (iterations !in 1..MAX_ITERATIONS) throw notABackup()
+        val iterations = BackupLimits.checkIterations(outer.int("iterations") ?: ITERATIONS)
         fun field(name: String) = outer.text(name) ?: throw notABackup()
         return cipher.decrypt(BackupCipher.Sealed(field("salt"), field("iv"), field("data")), password, iterations)
             ?: throw PlaylistException(tx("Yedek parolası yanlış.", "Wrong backup password."))
@@ -153,7 +153,6 @@ class Backup(private val cipher: BackupCipher) {
         const val FORMAT = "elm-iptv-backup"
         const val FORMAT_ENCRYPTED = "elm-iptv-backup-encrypted"
         private const val ITERATIONS = 400_000
-        private const val MAX_ITERATIONS = 5_000_000
         private val pretty = Json { prettyPrint = true }
     }
 }

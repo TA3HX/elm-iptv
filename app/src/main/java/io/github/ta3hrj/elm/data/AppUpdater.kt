@@ -93,6 +93,8 @@ class AppUpdater(
                         while (true) {
                             val read = input.read(buffer)
                             if (read < 0) break
+                            // Checked while it arrives, so a wrong answer cannot fill the device.
+                            if (done + read > (release.apkSize.takeIf { it > 0 } ?: MAX_APK_BYTES)) return@runCatching Download.Failed("too large")
                             output.write(buffer, 0, read)
                             digest.update(buffer, 0, read)
                             done += read
@@ -170,6 +172,8 @@ class AppUpdater(
         private const val PREF_POSTPONED_VERSION = "update_postponed_version"
         private const val PREF_POSTPONED_AT = "update_postponed_at"
         private const val CHECK_EVERY_MS = 20L * 60 * 60 * 1000
+        /** When the server does not tell the size; the app is far smaller. */
+        private const val MAX_APK_BYTES = 200_000_000L
         private const val POSTPONE_MS = 3L * 24 * 60 * 60 * 1000
     }
 }

@@ -155,7 +155,7 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, type: Keyboa
         trailingIcon = if (!secret) null else {
             {
                 IconButton(onClick = { shown = !shown }) {
-                    Icon(if (shown) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = tx("Şifreyi göster", "Show the password"))
+                    Icon(if (shown) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = if (shown) tx("Şifreyi gizle", "Hide the password") else tx("Şifreyi göster", "Show the password"))
                 }
             }
         },

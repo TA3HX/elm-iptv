@@ -46,6 +46,30 @@ class GuideTest {
     }
 
     @Test
+    fun aDeclarationNeverReadsAheadIntoTheGuide() {
+        val filler = "<programme start=\"20261108210000\" stop=\"20261108220000\" channel=\"x\"><title>Long, without a bracket</title></programme>"
+        val rest = guide.substringAfter("-->")
+        val long = "<tv><channel id=\"TRT1.tr\"><display-name>TRT 1 HD</display-name></channel>" + filler.repeat(20_000) + rest.substringAfter("</channel>")
+        for (declaration in listOf(
+            "<!DOCTYPE tv>", "<!DOCTYPE tv SYSTEM \"a>b[.dtd\">",
+            "<!DOCTYPE tv [ <!-- don't > ]> stop --> <!ENTITY a \"x]>\"> ]>",
+        )) {
+            assertEquals(listOf("Ana & Haber Ç", "&a; Film"), read(Buffer().writeUtf8(declaration + long)).programmes.map { it.title }, declaration)
+        }
+    }
+
+    @Test
+    fun namesNeverCarryALogin() {
+        val names = M3uParser.parse(
+            "#EXTM3U\nhttps://a.example/news.ts?token=DEMO\nhttp://a.example/DEMO/secret/12.ts\nhttp://a.example/DEMO/hunter2\n" +
+                "http://u:DEMO@a.example/index.m3u8\n#EXTINF:-1,\nhttp://a.example/x/DEMO9f3k2l8.ts\n#EXTINF:-1,http://a.example/?k=DEMO\nhttp://a.example/?k=DEMO\nhttp://DEMO.ts",
+        ).also { assertEquals("https://a.example/news.ts?token=DEMO", it.first().streamUrl) }.map { it.name }
+        assertEquals("news", names.first())
+        assertEquals(7, names.size)
+        assertTrue(names.drop(1).all { it.takeLast(2).toInt() in 2..7 }, names.toString())
+    }
+
+    @Test
     fun countsDaysLikeACalendar() {
         assertEquals(951_782_400_000L, XmltvTime.parse("20000229000000"))
         assertEquals(1_709_251_199_000L, XmltvTime.parse("20240229235959"))

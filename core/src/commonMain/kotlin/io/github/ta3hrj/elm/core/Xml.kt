@@ -96,8 +96,7 @@ class SimpleXml(private val source: BufferedSource) : XmlReader {
 
     private fun tag(): XmlReader.Event? {
         // A ">" inside an attribute's quotes does not end the tag.
-        var length = find(GREATER)
-        while (length >= 0 && !balanced(length)) length = find(GREATER, length + 1)
+        val length = tagEnd()
         if (length < 0) throw IOException("a tag without an end")
         val content = read(length).substring(1)
         source.skip(1)
@@ -124,19 +123,47 @@ class SimpleXml(private val source: BufferedSource) : XmlReader {
         return XmlReader.Event.END
     }
 
-    private fun balanced(length: Long): Boolean {
+    private fun tagEnd(): Long {
         var quote = 0
-        for (i in 0 until length) {
-            val c = source.buffer[i].toInt()
-            if (quote == 0 && (c == '"'.code || c == '\''.code)) quote = c else if (c == quote) quote = 0
+        var checked = 0L
+        var at = find(GREATER)
+        while (at >= 0) {
+            for (i in checked until at) quote = quoteAfter(quote, source.buffer[i].toInt())
+            if (quote == 0) return at
+            checked = at
+            at = find(GREATER, at + 1)
         }
-        return quote == 0
+        return -1
     }
 
+    /** The quote that is open after [c], or 0. */
+    private fun quoteAfter(quote: Int, c: Int): Int = when {
+        quote == 0 && (c == '"'.code || c == '\''.code) -> c
+        c == quote -> 0
+        else -> quote
+    }
+
+    /** Ends at the first ">" that is not in quotes, in a comment or between the brackets of a DOCTYPE. */
     private fun skipDeclaration() {
-        val stop = find(GREATER)
-        val subset = find(BRACKET)
-        if (subset in 0 until stop) skipPast(SUBSET_END) else skipPast(GREATER)
+        source.skip(DECLARATION.size.toLong())
+        var quote = 0
+        var inside = false
+        repeat(MAX_PIECE.toInt()) {
+            if (!source.request(1)) return
+            if (quote == 0 && source.buffer[0] == '<'.code.toByte() && source.rangeEquals(0, COMMENT)) {
+                skipPast(COMMENT_END)
+                return@repeat
+            }
+            val c = source.readByte().toInt()
+            val before = quote
+            quote = quoteAfter(quote, c)
+            if (before == 0) when (c) {
+                '['.code -> inside = true
+                ']'.code -> inside = false
+                '>'.code -> if (!inside) return
+            }
+        }
+        throw IOException("a piece of the file is too long")
     }
 
     private fun skipPast(mark: ByteString) {
@@ -163,8 +190,6 @@ class SimpleXml(private val source: BufferedSource) : XmlReader {
         private const val MAX_DEPTH = 100
         private val LESS = "<".encodeUtf8()
         private val GREATER = ">".encodeUtf8()
-        private val BRACKET = "[".encodeUtf8()
-        private val SUBSET_END = "]>".encodeUtf8()
         private val COMMENT = "<!--".encodeUtf8()
         private val COMMENT_END = "-->".encodeUtf8()
         private val CDATA = "<![CDATA[".encodeUtf8()

@@ -59,12 +59,15 @@ fun SearchScreen(model: AppModel) {
         if (query.isNotBlank()) delay(150)
         found = when {
             query.isBlank() -> null
-            kind != null -> model.vod[kind]?.let { Found(vod = it.search(query)) }
-            place == Place.CHANNELS -> Found(channels = model.index.search(query))
+            kind != null -> model.vod[kind]?.let { model.search { _ -> Found(vod = it.search(query)) } }
+            place == Place.CHANNELS -> model.index.let { index -> model.search { _ -> Found(channels = index.search(query)) } }
             else -> {
-                val hits = model.guide.search(model.index.all.map { it.streamUrl }, query, model.now())
-                val channels = model.index.find(hits.map { it.first })
-                Found(programmes = channels.zip(hits) { channel, hit -> channel to hit.second })
+                val index = model.index
+                val guide = model.guide
+                model.search { check ->
+                    val hits = guide.search(index.all.map { it.streamUrl }, query, model.now(), check = check)
+                    Found(programmes = index.find(hits.map { it.first }).zip(hits) { channel, hit -> channel to hit.second })
+                }
             }
         }
     }

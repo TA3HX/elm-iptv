@@ -194,13 +194,25 @@ private fun Video(model: AppModel, watching: Watching, landscape: Boolean, rotat
                 }
             }
         }
-        if (model.recording && !shown) Icon(Icons.Filled.FiberManualRecord, contentDescription = tx("Kaydediliyor", "Recording"), tint = Recording, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).size(14.dp))
+        if (model.recording) RecordingMark(model, state, Modifier.align(Alignment.TopEnd).padding(top = if (shown) 56.dp else 16.dp, end = 16.dp))
         model.subtitles?.takeIf { landscape && subtitlePanel }?.let { subtitles ->
             Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(380.dp).background(Background.copy(alpha = 0.94f)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Vertical))) {
                 TextButton(onClick = { subtitlePanel = false }) { Text(tx("Kapat", "Close")) }
                 SubtitlePanel(model, subtitles, Modifier.weight(1f))
             }
         }
+    }
+}
+
+/** How long and how much has been written, or that there is a break. */
+@Composable
+private fun RecordingMark(model: AppModel, state: Playback.State, modifier: Modifier) {
+    val seconds = model.recordedMs / 1000
+    val time = "${seconds / 60}:${AppModel.two((seconds % 60).toInt())}"
+    val text = if (state == Playback.State.PLAYING) "$time · ${model.recordedBytes / 1_000_000} MB" else tx("Kesinti · $time", "Interrupted · $time")
+    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.FiberManualRecord, contentDescription = tx("Kaydediliyor", "Recording"), tint = Recording, modifier = Modifier.padding(end = 6.dp).size(14.dp))
+        Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium)
     }
 }
 
