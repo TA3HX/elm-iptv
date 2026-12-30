@@ -23,12 +23,27 @@ final class WatchTest: XCTestCase {
         e.tap()
     }
 
-    /// The player's buttons hide by themselves after 4 seconds: waits for that, then brings them back to have the full time.
-    private func tapControl(_ label: String) {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element("Close"))
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, "The buttons did not hide")
-        element("Video").tap()
-        tap(label, wait: 3)
+    /// The player's buttons hide by themselves after 4 seconds, which a busy Mac can need for one touch: brings them
+    /// back and touches again until `done` is seen.
+    private func tapControl(_ label: String, until done: () -> Bool) {
+        for _ in 1...6 {
+            if !element(label).exists { element("Video").tap() }
+            // A snapshot can be missing without failing the test, unlike tap().
+            if let frame = try? element(label).snapshot().frame {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            }
+            for _ in 1...3 {
+                sleep(1)
+                if done() { return }
+            }
+        }
+        picture("no answer from \(label)")
+        print(app.debugDescription)
+        XCTFail("\(label) did nothing")
+    }
+
+    private func closePlayer() {
+        tapControl("Close") { !element("Video").exists }
     }
 
     private func picture(_ name: String) {
@@ -59,12 +74,12 @@ final class WatchTest: XCTestCase {
             picture("4 \(channel)")
             if !playing { print(app.debugDescription) }
             XCTAssertTrue(playing, "\(channel) did not play")
-            tapControl("Close")
+            closePlayer()
         }
 
         tap("Test TS")
         XCTAssertTrue(element("Pause").waitForExistence(timeout: 40))
-        tapControl("Full screen")
+        tapControl("Full screen") { app.frame.width > app.frame.height }
         sleep(3)
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         picture("5 full screen")
@@ -72,7 +87,7 @@ final class WatchTest: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
-        tapControl("Close")
+        closePlayer()
         // Back in the category that was open, not at the start.
         let back = element("Test HLS").waitForExistence(timeout: 10)
         sleep(1)
