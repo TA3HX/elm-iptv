@@ -32,6 +32,16 @@ class SubtitleText(cues: List<SubtitleCue>) {
         return found.asReversed()
     }
 
+    /** The lines as a clean SubRip file, for players that read files; the mark at the start says UTF-8. */
+    fun toSrt(): String = buildString {
+        append('\uFEFF')
+        cues.forEachIndexed { i, cue ->
+            append(i + 1).append('\n').append(stamp(cue.startMs)).append(" --> ").append(stamp(cue.endMs)).append('\n').append(cue.text).append("\n\n")
+        }
+    }
+
+    private fun stamp(ms: Long) = "%02d:%02d:%02d,%03d".format(java.util.Locale.ROOT, ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+
     companion object {
         private val times = Regex("""(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})""")
         private val tags = Regex("""</?[a-zA-Z][^>]*>""")

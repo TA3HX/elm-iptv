@@ -1,8 +1,11 @@
 package io.github.ta3hrj.elm.desktop.data
 
 import io.github.ta3hrj.elm.core.PlaylistSource
+import io.github.ta3hrj.elm.core.SubtitleAccountStore
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
@@ -87,6 +90,8 @@ data class DesktopSettings(
     val protectSettings: Boolean = false,
     /** Folder for recordings; empty = Videos/ELM IPTV in the home folder. */
     val recordingsDir: String = "",
+    /** Films with subtitles in this language start with them; empty = as the stream says. */
+    val subtitleLanguage: String = "",
     val activeProfileId: Long = Profile.MAIN_ID,
     /** Asks which profile when the app starts (only when there is more than one). */
     val askProfileOnStart: Boolean = false,
@@ -214,6 +219,29 @@ class Storage(val dir: File) {
             // Logins never reach the file: people send it on with problem reports.
             val next = (old + "---- $stamp\n" + io.github.ta3hrj.elm.core.Redact.text(text.trimEnd()) + "\n").takeLast(ERROR_LOG_MAX)
             writeAtomically(errorLog, next.toByteArray())
+        }
+    }
+
+    /** Subtitles downloaded for films (kept, so they do not use up the daily limit again). */
+    val subtitleDir: File = File(dir, "subtitles")
+
+    /** The OpenSubtitles login, in a file of its own: the settings file is what backups are made from. */
+    val subtitleAccount = object : SubtitleAccountStore {
+        private val file = File(dir, "opensubtitles.json")
+        private val format = MapSerializer(String.serializer(), String.serializer())
+        private var values: Map<String, String> =
+            runCatching { if (file.isFile) json.decodeFromString(format, file.readText()) else emptyMap() }.getOrElse { emptyMap() }
+
+        @Synchronized
+        override fun get(key: String): String? = values[key]
+
+        @Synchronized
+        override fun put(values: Map<String, String?>) {
+            val next = LinkedHashMap(this.values)
+            for ((key, value) in values) if (value == null) next.remove(key) else next[key] = value
+            this.values = next
+            // Not kept on a full disk; the login still works until the app closes.
+            runCatching { if (next.isEmpty()) file.delete() else writeAtomically(file, json.encodeToString(format, next).toByteArray()) }
         }
     }
 

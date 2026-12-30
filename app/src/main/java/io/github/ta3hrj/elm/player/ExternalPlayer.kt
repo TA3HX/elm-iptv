@@ -13,8 +13,28 @@ import io.github.ta3hrj.elm.core.tx
  * extras those players read, since many providers refuse other User-Agents.
  */
 object ExternalPlayer {
-    /** The intent that opens the stream in another player, or null if none is installed. */
-    fun intent(context: Context, url: String, title: String, userAgent: String, positionMs: Long = 0): Intent? {
+    data class Installed(val packageName: String, val label: String)
+
+    /** The players on this device that can open a stream, by name. */
+    fun installed(context: Context): List<Installed> {
+        val probe = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("http://localhost/video.mp4"), "video/*")
+        return handlers(context, probe)
+            .map { Installed(it.activityInfo.packageName, it.loadLabel(context.packageManager).toString()) }
+            .distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
+    }
+
+    private fun handlers(context: Context, intent: Intent) = if (Build.VERSION.SDK_INT >= 33) {
+        context.packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.queryIntentActivities(intent, 0)
+    }.filter { it.activityInfo.packageName != context.packageName }
+
+    /**
+     * The intent that opens the stream in another player, or null if none is installed.
+     * With [packageName] only that player will do.
+     */
+    fun intent(context: Context, url: String, title: String, userAgent: String, positionMs: Long = 0, packageName: String? = null): Intent? {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(Uri.parse(url), "video/*")
             .putExtra("title", title)
@@ -27,12 +47,7 @@ object ExternalPlayer {
             intent.putExtra("position", positionMs.toInt()) // MX Player and VLC
             intent.putExtra("from_start", false)
         }
-        val handlers = if (Build.VERSION.SDK_INT >= 33) {
-            context.packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION")
-            context.packageManager.queryIntentActivities(intent, 0)
-        }.filter { it.activityInfo.packageName != context.packageName }
+        val handlers = handlers(context, intent).let { all -> if (packageName == null) all else all.filter { it.activityInfo.packageName == packageName }.take(1) }
         return when (handlers.size) {
             0 -> null
             1 -> intent.setClassName(handlers[0].activityInfo.packageName, handlers[0].activityInfo.name)

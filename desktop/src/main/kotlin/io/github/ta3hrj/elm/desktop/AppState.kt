@@ -8,7 +8,10 @@ import io.github.ta3hrj.elm.core.Catchup
 import io.github.ta3hrj.elm.core.Channel
 import io.github.ta3hrj.elm.core.EpgProgramme
 import io.github.ta3hrj.elm.core.Lang
+import io.github.ta3hrj.elm.core.OnlineSubtitles
+import io.github.ta3hrj.elm.core.OpenSubtitles
 import io.github.ta3hrj.elm.core.SearchText
+import io.github.ta3hrj.elm.core.SubtitleQuery
 import io.github.ta3hrj.elm.core.VodItem
 import io.github.ta3hrj.elm.core.VodKind
 import io.github.ta3hrj.elm.core.tx
@@ -70,6 +73,9 @@ data class PlayRequest(
     val resumeKey: String? = null,
     val startMs: Long = 0,
     val subtitle: String? = null,
+    /** Films, episodes and archive: what to look for on OpenSubtitles.com, and the provider's id of the film. */
+    val subtitleQuery: SubtitleQuery? = null,
+    val databaseId: suspend () -> Int? = { null },
 )
 
 /**
@@ -82,7 +88,12 @@ class AppState(
     private val scope: CoroutineScope,
     /** Null: this build does not look for new versions. */
     val updates: Updates? = null,
+    private val openSubtitles: OpenSubtitles? = null,
 ) {
+    /** Not available in builds without a key for OpenSubtitles.com. */
+    val subtitles = OnlineSubtitles(openSubtitles, storage.subtitleDir, storage.subtitleAccount)
+    val subtitleFiles: java.io.File get() = java.io.File(storage.cacheDir, "subtitles")
+
     var data by mutableStateOf(storage.load())
         private set
     var screen by mutableStateOf(Screen.Live)
@@ -718,7 +729,7 @@ class AppState(
     fun playArchive(channel: Channel, programme: EpgProgramme) {
         val p = playlist ?: return
         val url = archiveUrl(channel, programme) ?: return
-        playing = PlayRequest(title = programme.title, subtitle = channel.name, url = url, userAgent = catalog.userAgent(p, channel), live = false)
+        playing = PlayRequest(title = programme.title, subtitle = channel.name, url = url, userAgent = catalog.userAgent(p, channel), live = false, subtitleQuery = SubtitleQuery.parse(programme.title))
     }
 
     // ---- Films and series ----
@@ -726,7 +737,10 @@ class AppState(
     fun playMovie(item: VodItem) {
         val p = playlist ?: return
         val url = catalog.movieUrl(p, item)
-        playing = PlayRequest(title = item.name, url = url, userAgent = catalog.userAgent(p), live = false, resumeKey = url, startMs = resumeOf(url) ?: 0)
+        playing = PlayRequest(title = item.name, url = url, userAgent = catalog.userAgent(p), live = false, resumeKey = url, startMs = resumeOf(url) ?: 0,
+            subtitleQuery = SubtitleQuery.of(item.name, item.year?.take(4)?.toIntOrNull()?.let { "Film · $it" }.orEmpty()),
+            databaseId = { movieInfo(item)?.tmdbId },
+        )
     }
 
     fun playEpisode(series: VodItem, episode: io.github.ta3hrj.elm.core.Episode) {
@@ -740,6 +754,8 @@ class AppState(
             live = false,
             resumeKey = url,
             startMs = resumeOf(url) ?: 0,
+            subtitleQuery = SubtitleQuery.parse(series.name).copy(year = null, season = episode.season, episode = episode.number),
+            databaseId = { runCatching { seriesInfo(series).tmdbId }.getOrNull() },
         )
     }
 

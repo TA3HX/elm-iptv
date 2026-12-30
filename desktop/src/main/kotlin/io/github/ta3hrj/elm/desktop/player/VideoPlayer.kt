@@ -31,6 +31,8 @@ data class PlayerStatus(
 object Vlc {
     /** Null when no VLC (libvlc 3) is installed. */
     val factory: MediaPlayerFactory? by lazy {
+        // VLC speaks UTF-8 (track names); Windows' own code page would garble it.
+        if (System.getProperty("jna.encoding") == null) System.setProperty("jna.encoding", "UTF-8")
         runCatching {
             if (!NativeDiscovery().discover()) null else MediaPlayerFactory("--no-video-title-show", "--quiet")
         }.getOrNull()
@@ -176,6 +178,16 @@ class VideoPlayer(
     fun subtitleTracks(): List<Track> = player.subpictures().trackDescriptions().map { Track(it.id(), it.description()) }
     fun subtitleTrack(): Int = player.subpictures().track()
     fun setSubtitleTrack(id: Int) { player.subpictures().setTrack(id) }
+
+    /** Adds a subtitle file to the running stream; VLC gives it a track of its own a moment later. */
+    fun addSubtitleFile(file: java.io.File) { player.subpictures().setSubTitleFile(file) }
+    /** Positive shows the lines later. */
+    fun setSubtitleDelay(ms: Long) { player.subpictures().setDelay(ms * 1000) }
+
+    /** Pictures per second, 0 when VLC does not know (yet). */
+    fun frameRate(): Float = runCatching {
+        player.media().info().videoTracks().firstOrNull()?.let { it.frameRate().toFloat() / it.frameRateBase() }
+    }.getOrNull()?.takeIf { it.isFinite() } ?: 0f
 
     fun timeMs(): Long = player.status().time()
 

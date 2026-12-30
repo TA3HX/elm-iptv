@@ -1,10 +1,5 @@
-package io.github.ta3hrj.elm.data
+package io.github.ta3hrj.elm.core
 
-import android.content.SharedPreferences
-import io.github.ta3hrj.elm.core.OnlineSubtitle
-import io.github.ta3hrj.elm.core.OpenSubtitles
-import io.github.ta3hrj.elm.core.SubtitleException
-import io.github.ta3hrj.elm.core.SubtitleQuery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,15 +18,21 @@ data class SavedSubtitle(
     val enabled: Boolean = true,
 )
 
+/** Where an app keeps the OpenSubtitles login. A null value removes the entry. */
+interface SubtitleAccountStore {
+    operator fun get(key: String): String?
+    fun put(values: Map<String, String?>)
+}
+
 /**
  * Subtitles from OpenSubtitles.com for films without their own. Nothing is sent until the user searches.
  * Downloads are kept per film, so watching on does not use up the daily limit again.
  * [service] is null in builds without a key.
  */
-class OnlineSubtitles(private val service: OpenSubtitles?, private val dir: File, private val prefs: SharedPreferences) {
+class OnlineSubtitles(private val service: OpenSubtitles?, private val dir: File, private val account: SubtitleAccountStore) {
     val available: Boolean get() = service != null
 
-    private val _user = MutableStateFlow(prefs.getString(KEY_USER, null))
+    private val _user = MutableStateFlow(account[KEY_USER])
     /** Name of the signed-in OpenSubtitles account; null without one. */
     val user: StateFlow<String?> = _user.asStateFlow()
 
@@ -39,8 +40,8 @@ class OnlineSubtitles(private val service: OpenSubtitles?, private val dir: File
         client().search(query, language, videoFps)
 
     suspend fun download(fileId: Long): OpenSubtitles.Download {
-        val name = prefs.getString(KEY_USER, null) ?: return client().download(fileId)
-        val password = prefs.getString(KEY_PASSWORD, null).orEmpty()
+        val name = account[KEY_USER] ?: return client().download(fileId)
+        val password = account[KEY_PASSWORD].orEmpty()
         val saved = savedSession() ?: signIn(name, password)
         return try {
             client().download(fileId, saved)
@@ -54,21 +55,18 @@ class OnlineSubtitles(private val service: OpenSubtitles?, private val dir: File
     /** Checks the login with the service and keeps it on this device (not in backups). */
     suspend fun signIn(name: String, password: String): OpenSubtitles.Session {
         val session = client().login(name, password)
-        prefs.edit()
-            .putString(KEY_USER, name).putString(KEY_PASSWORD, password)
-            .putString(KEY_TOKEN, session.token).putString(KEY_HOST, session.host)
-            .apply()
+        account.put(mapOf(KEY_USER to name, KEY_PASSWORD to password, KEY_TOKEN to session.token, KEY_HOST to session.host))
         _user.value = name
         return session
     }
 
     fun signOut() {
-        prefs.edit().remove(KEY_USER).remove(KEY_PASSWORD).remove(KEY_TOKEN).remove(KEY_HOST).apply()
+        account.put(mapOf(KEY_USER to null, KEY_PASSWORD to null, KEY_TOKEN to null, KEY_HOST to null))
         _user.value = null
     }
 
     private fun savedSession(): OpenSubtitles.Session? =
-        prefs.getString(KEY_TOKEN, null)?.let { OpenSubtitles.Session(it, prefs.getString(KEY_HOST, null), null) }
+        account[KEY_TOKEN]?.let { OpenSubtitles.Session(it, account[KEY_HOST], null) }
 
     private fun client() = service ?: throw SubtitleException(SubtitleException.Reason.OTHER, "OpenSubtitles key missing")
 

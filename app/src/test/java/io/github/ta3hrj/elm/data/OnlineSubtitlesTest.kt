@@ -2,7 +2,9 @@ package io.github.ta3hrj.elm.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import io.github.ta3hrj.elm.core.OnlineSubtitles
 import io.github.ta3hrj.elm.core.OpenSubtitles
+import io.github.ta3hrj.elm.core.SavedSubtitle
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -36,7 +38,7 @@ class OnlineSubtitlesTest {
     @After
     fun tearDown() = server.shutdown()
 
-    private fun subtitles() = OnlineSubtitles(OpenSubtitles(OkHttpClient(), "K", "UA", server.url("/")), dir, prefs)
+    private fun subtitles() = OnlineSubtitles(OpenSubtitles(OkHttpClient(), "K", "UA", server.url("/")), dir, SubtitleAccount(prefs))
 
     private fun answer(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
@@ -73,5 +75,5 @@ class OnlineSubtitlesTest {
     }
 
     @Test
-    fun withoutAKeyThereIsNoSearch() = assertFalse(OnlineSubtitles(null, dir, prefs).available)
+    fun withoutAKeyThereIsNoSearch() = assertFalse(OnlineSubtitles(null, dir, SubtitleAccount(prefs)).available)
 }

@@ -313,7 +313,7 @@ class Backup(private val context: Context, private val db: AppDatabase, private 
         /** Settings carried in a backup (the PIN hash and salt included, so locks keep working). */
         val SETTING_KEYS = listOf(
             "resume_last_channel", "resize_mode", "pin_salt", "pin_hash", "language", "home_view",
-            "channel_order", "group_order", "subtitle_size", "subtitle_color", "subtitle_background",
+            "channel_order", "group_order", "subtitle_size", "subtitle_color", "subtitle_background", "subtitle_language",
             "auto_refresh_hours", "protect_settings", "adult_lock", "frame_rate_matching", "buffer_size", "idle_hours",
             "ask_profile_on_start", "ui_size", "vod_order", "background_update", "audio_delay_ms",
         )

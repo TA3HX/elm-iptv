@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -54,19 +55,31 @@ tasks.test {
 val updateUrl = System.getenv("ELM_UPDATE_URL").orEmpty().trim()
 require(updateUrl.isEmpty() || updateUrl.startsWith("https://")) { "ELM_UPDATE_URL must be an https:// address" }
 
+// Key for subtitle search on OpenSubtitles.com, from the same places as the Android build: CI, or
+// `opensubtitles.apiKey` in local.properties. Without it the app has no online subtitles.
+val openSubtitlesKey = System.getenv("ELM_OPENSUBTITLES_KEY").orEmpty().trim().ifEmpty {
+    val file = rootProject.file("local.properties")
+    val properties = Properties()
+    if (file.isFile) file.inputStream().use(properties::load)
+    properties.getProperty("opensubtitles.apiKey").orEmpty().trim()
+}
+
 // The version shown in the app (About) and the update address come from the build.
 val writeVersion = tasks.register("writeVersion") {
     val out = layout.buildDirectory.dir("generated/version")
     val v = appVersion
     val u = updateUrl
+    val k = openSubtitlesKey
     inputs.property("version", v)
     inputs.property("updateUrl", u)
+    inputs.property("openSubtitlesKey", k)
     outputs.dir(out)
     doLast {
         val dir = out.get().asFile
         dir.mkdirs()
         dir.resolve("elm-version.txt").writeText(v)
         dir.resolve("elm-update-url.txt").writeText(u)
+        dir.resolve("elm-opensubtitles-key.txt").writeText(k)
     }
 }
 sourceSets.main { resources.srcDir(writeVersion) }

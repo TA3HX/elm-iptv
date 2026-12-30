@@ -96,6 +96,7 @@ object Backup {
                 put("audio_delay_ms", s.audioDelayMs)
                 put("adult_lock", s.adultLock)
                 put("protect_settings", s.protectSettings)
+                put("subtitle_language", s.subtitleLanguage)
             }
         }
         return pretty.encodeToString(JsonObject.serializer(), root)
@@ -201,6 +202,7 @@ object Backup {
             st.int("idle_hours")?.let { s = s.copy(idleHours = it) }
             st.int("audio_delay_ms")?.let { s = s.copy(audioDelayMs = it) }
             st.boolOrNull("adult_lock")?.let { s = s.copy(adultLock = it) }
+            (st["subtitle_language"] as? JsonPrimitive)?.contentOrNull?.let { s = s.copy(subtitleLanguage = it) }
             st.boolOrNull("protect_settings")?.let { s = s.copy(protectSettings = it) }
             if (d.settings.activePlaylistId == 0L && d.playlists.isNotEmpty()) s = s.copy(activePlaylistId = d.playlists.first().id)
             d = d.copy(settings = s)

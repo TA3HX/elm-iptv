@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +57,7 @@ import androidx.compose.ui.window.WindowState
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.desktop.AppState
 import io.github.ta3hrj.elm.desktop.PlayRequest
+import io.github.ta3hrj.elm.desktop.player.FilmSubtitles
 import io.github.ta3hrj.elm.desktop.player.PlayerAction
 import io.github.ta3hrj.elm.desktop.player.PlayerKeys
 import io.github.ta3hrj.elm.desktop.player.ReconnectPolicy
@@ -114,7 +114,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
         val current = if (request.live) request.channels.getOrNull(index) else null
         val url = current?.streamUrl ?: request.url
         val ua = if (current != null && p != null) state.catalog.userAgent(p, current) else request.userAgent
-        player.play(url, VlcOptions.forMedia(ua, state.settings.networkCacheMs, request.live, if (current == null) request.startMs else 0, state.settings.hardwareDecoding, url))
+        player.play(url, VlcOptions.forMedia(ua, state.settings.networkCacheMs, request.live, if (current == null) request.startMs else 0, state.settings.hardwareDecoding, url, state.settings.subtitleLanguage))
     }
 
     fun close() {
@@ -186,6 +186,14 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
             it.pictureMode = PictureMode.of(state.settings.pictureMode)
         }
     }
+    val filmSubtitles = remember(request) {
+        if (request.live || request.subtitleQuery == null || !state.subtitles.available) null
+        else FilmSubtitles(state.subtitles, player, request.url, state.subtitleFiles, scope)
+    }
+    var searchingSubtitles by remember(request) { mutableStateOf(false) }
+    if (searchingSubtitles && filmSubtitles != null && request.subtitleQuery != null) {
+        SubtitleSearchWindow(state.subtitles, filmSubtitles, player, request.subtitleQuery, request.databaseId) { searchingSubtitles = false }
+    }
     LaunchedEffect(sleepAt) {
         if (sleepAt == 0L) return@LaunchedEffect
         delay((sleepAt - System.currentTimeMillis() - 60_000).coerceAtLeast(0))
@@ -222,6 +230,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
         if (status.playing) {
             reconnect.onPlaying()
             note = null
+            filmSubtitles?.restore()
         }
     }
     LaunchedEffect(request, index) {
@@ -233,6 +242,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
         onDispose {
             retryJob?.cancel()
             request.resumeKey?.let { key -> runCatching { state.saveResume(key, player.timeMs(), player.status.lengthMs) } }
+            filmSubtitles?.close()
             player.release()
         }
     }
@@ -294,6 +304,8 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
         if (!fullscreen) {
             Controls(
                 state, request, player, status, ::act,
+                filmSubtitles = filmSubtitles,
+                onSearchSubtitles = { searchingSubtitles = true },
                 onPanel = { panelOpen = !panelOpen },
                 sleepAt = sleepAt,
                 onSleep = { minutes ->
@@ -350,6 +362,8 @@ private fun Controls(
     player: VideoPlayer,
     status: io.github.ta3hrj.elm.desktop.player.PlayerStatus,
     act: (PlayerAction) -> Unit,
+    filmSubtitles: FilmSubtitles?,
+    onSearchSubtitles: () -> Unit,
     onPanel: () -> Unit,
     sleepAt: Long,
     onSleep: (Int) -> Unit,
@@ -375,7 +389,8 @@ private fun Controls(
             if (status.buffering in 0.1f..99.9f) Text(tx("Yükleniyor %${status.buffering.toInt()}", "Loading ${status.buffering.toInt()}%"), color = Muted, style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.weight(1f))
             TrackMenu(Icons.Filled.Audiotrack, tx("Ses", "Audio"), { player.audioTracks() }, { player.audioTrack() }, player::setAudioTrack)
-            TrackMenu(Icons.Filled.Subtitles, tx("Altyazı", "Subtitles"), { player.subtitleTracks() }, { player.subtitleTrack() }, player::setSubtitleTrack)
+            if (filmSubtitles != null) FilmSubtitleMenu(filmSubtitles, player, onSearchSubtitles)
+            else TrackMenu(Icons.Filled.Subtitles, tx("Altyazı", "Subtitles"), { player.subtitleTracks() }, { player.subtitleTrack() }, player::setSubtitleTrack)
             IconButton(onClick = { act(PlayerAction.MUTE) }) {
                 Icon(if (status.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, tx("Sessiz (M)", "Mute (M)"))
             }
@@ -394,49 +409,45 @@ private fun Controls(
 /** Picture, speed (films), sound delay and the sleep timer, as in the TV's Menu. */
 @Composable
 private fun OptionsMenu(state: AppState, request: PlayRequest, player: VideoPlayer, sleepAt: Long, onSleep: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
     var delayMs by remember { mutableIntStateOf(player.audioDelayMs) }
     var mode by remember { mutableStateOf(player.pictureMode) }
     var speed by remember(request) { mutableStateOf(player.rate) }
     fun check(on: Boolean) = if (on) "✓ " else "   "
-    Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.Tune, tx("Seçenekler", "Options")) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            MenuHeader(tx("Görüntü", "Picture"))
-            for ((m, label) in listOf(PictureMode.FIT to tx("Sığdır", "Fit"), PictureMode.FILL to tx("Doldur (kırp)", "Fill (crop)"), PictureMode.STRETCH to tx("Uzat", "Stretch"))) {
-                DropdownMenuItem(text = { Text(check(mode == m) + label) }, onClick = {
-                    mode = m
-                    player.pictureMode = m
-                    state.updateSettings { it.copy(pictureMode = m.key) }
+    PlayerMenuButton(Icons.Filled.Tune, tx("Seçenekler", "Options")) { close ->
+        MenuHeader(tx("Görüntü", "Picture"))
+        for ((m, label) in listOf(PictureMode.FIT to tx("Sığdır", "Fit"), PictureMode.FILL to tx("Doldur (kırp)", "Fill (crop)"), PictureMode.STRETCH to tx("Uzat", "Stretch"))) {
+            DropdownMenuItem(text = { Text(check(mode == m) + label) }, onClick = {
+                mode = m
+                player.pictureMode = m
+                state.updateSettings { it.copy(pictureMode = m.key) }
+            })
+        }
+        if (!request.live) {
+            HorizontalDivider()
+            MenuHeader(tx("Oynatma hızı", "Playback speed"))
+            for (s in PLAYBACK_SPEEDS) {
+                DropdownMenuItem(text = { Text(check(speed == s) + if (s == 1f) tx("Normal", "Normal") else "${s}x") }, onClick = {
+                    speed = s
+                    player.rate = s
                 })
             }
-            if (!request.live) {
-                HorizontalDivider()
-                MenuHeader(tx("Oynatma hızı", "Playback speed"))
-                for (s in PLAYBACK_SPEEDS) {
-                    DropdownMenuItem(text = { Text(check(speed == s) + if (s == 1f) tx("Normal", "Normal") else "${s}x") }, onClick = {
-                        speed = s
-                        player.rate = s
-                    })
-                }
-            }
-            HorizontalDivider()
-            MenuHeader(tx("Ses gecikmesi: ", "Sound delay: ") + audioDelayLabel(delayMs))
-            fun setDelay(ms: Int) {
-                delayMs = ms.coerceIn(-AUDIO_DELAY_MAX_MS, AUDIO_DELAY_MAX_MS)
-                player.audioDelayMs = delayMs
-                state.updateSettings { it.copy(audioDelayMs = delayMs) }
-            }
-            DropdownMenuItem(text = { Text(tx("   Ses erken: −$AUDIO_DELAY_STEP_MS ms", "   Sound earlier: −$AUDIO_DELAY_STEP_MS ms")) }, onClick = { setDelay(delayMs - AUDIO_DELAY_STEP_MS) })
-            DropdownMenuItem(text = { Text(tx("   Ses geç: +$AUDIO_DELAY_STEP_MS ms", "   Sound later: +$AUDIO_DELAY_STEP_MS ms")) }, onClick = { setDelay(delayMs + AUDIO_DELAY_STEP_MS) })
-            if (delayMs != 0) DropdownMenuItem(text = { Text(tx("   Sıfırla", "   Reset")) }, onClick = { setDelay(0) })
-            HorizontalDivider()
-            val left = if (sleepAt > 0) ((sleepAt - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1) else 0
-            MenuHeader(tx("Uyku zamanlayıcısı", "Sleep timer") + if (sleepAt > 0) tx(" ($left dk kaldı)", " ($left min left)") else "")
-            for (minutes in listOf(0, 15, 30, 45, 60, 90, 120)) {
-                val label = if (minutes == 0) tx("Kapalı", "Off") else tx("$minutes dk", "$minutes min")
-                DropdownMenuItem(text = { Text(check(minutes == 0 && sleepAt == 0L) + label) }, onClick = { onSleep(minutes); open = false })
-            }
+        }
+        HorizontalDivider()
+        MenuHeader(tx("Ses gecikmesi: ", "Sound delay: ") + audioDelayLabel(delayMs))
+        fun setDelay(ms: Int) {
+            delayMs = ms.coerceIn(-AUDIO_DELAY_MAX_MS, AUDIO_DELAY_MAX_MS)
+            player.audioDelayMs = delayMs
+            state.updateSettings { it.copy(audioDelayMs = delayMs) }
+        }
+        DropdownMenuItem(text = { Text(tx("   Ses erken: −$AUDIO_DELAY_STEP_MS ms", "   Sound earlier: −$AUDIO_DELAY_STEP_MS ms")) }, onClick = { setDelay(delayMs - AUDIO_DELAY_STEP_MS) })
+        DropdownMenuItem(text = { Text(tx("   Ses geç: +$AUDIO_DELAY_STEP_MS ms", "   Sound later: +$AUDIO_DELAY_STEP_MS ms")) }, onClick = { setDelay(delayMs + AUDIO_DELAY_STEP_MS) })
+        if (delayMs != 0) DropdownMenuItem(text = { Text(tx("   Sıfırla", "   Reset")) }, onClick = { setDelay(0) })
+        HorizontalDivider()
+        val left = if (sleepAt > 0) ((sleepAt - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1) else 0
+        MenuHeader(tx("Uyku zamanlayıcısı", "Sleep timer") + if (sleepAt > 0) tx(" ($left dk kaldı)", " ($left min left)") else "")
+        for (minutes in listOf(0, 15, 30, 45, 60, 90, 120)) {
+            val label = if (minutes == 0) tx("Kapalı", "Off") else tx("$minutes dk", "$minutes min")
+            DropdownMenuItem(text = { Text(check(minutes == 0 && sleepAt == 0L) + label) }, onClick = { onSleep(minutes); close() })
         }
     }
 }
@@ -448,16 +459,12 @@ private fun MenuHeader(text: String) {
 
 @Composable
 private fun TrackMenu(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tracks: () -> List<Track>, current: () -> Int, select: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) { Icon(icon, label) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val list = runCatching { tracks() }.getOrDefault(emptyList())
-            val selected = runCatching { current() }.getOrDefault(-1)
-            if (list.isEmpty()) DropdownMenuItem(text = { Text(tx("Seçenek yok", "None available")) }, onClick = { open = false })
-            for (t in list) {
-                DropdownMenuItem(text = { Text((if (t.id == selected) "✓ " else "   ") + t.name) }, onClick = { select(t.id); open = false })
-            }
+    PlayerMenuButton(icon, label) { close ->
+        val list = runCatching { tracks() }.getOrDefault(emptyList())
+        val selected = runCatching { current() }.getOrDefault(-1)
+        if (list.isEmpty()) DropdownMenuItem(text = { Text(tx("Seçenek yok", "None available")) }, onClick = { close() })
+        for (t in list) {
+            DropdownMenuItem(text = { Text((if (t.id == selected) "✓ " else "   ") + t.name) }, onClick = { select(t.id); close() })
         }
     }
 }

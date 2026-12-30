@@ -37,6 +37,18 @@ class StorageTest {
     }
 
     @Test
+    fun `the subtitle login has its own file and goes when signed out`() {
+        val dir = tmp.newFolder("elm")
+        Storage(dir).subtitleAccount.put(mapOf("user" to "u", "token" to "t"))
+        val again = Storage(dir).subtitleAccount
+        assertEquals("u", again["user"])
+        again.put(mapOf("token" to null))
+        assertNull(Storage(dir).subtitleAccount["token"])
+        again.put(mapOf("user" to null))
+        assertTrue(dir.listFiles()!!.none { it.name == "opensubtitles.json" })
+    }
+
+    @Test
     fun `caches are compressed and read back, and can be cleared`() {
         val storage = Storage(tmp.newFolder("elm"))
         storage.writeCache("p1-x.json.gz", ListSerializer(String.serializer()), listOf("a", "ç", "ğ"))

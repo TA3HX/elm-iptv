@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.5
+
+- **Default subtitle language:** choose it once in Settings; films and episodes open with subtitles in that
+  language when they have them. Live channels are not affected.
+- **Subtitles from the internet on Windows and Linux:** search OpenSubtitles.com from the subtitle menu of a
+  film or episode, shift them in time, and find them again the next time you open that film.
+- **External player (Android):** films and episodes can always open in a player you choose, with a separate
+  switch for live channels. If that player is no longer installed, ELM plays the film itself. ELM cannot know
+  where you stopped in the other player.
+- **Windows and Linux player:** the audio, subtitle and options menus no longer open behind the picture, and
+  track names show Turkish and other non-English letters correctly.
+
 ## 1.1.4
 
 - **Subtitles from the internet (Android):** while a film or episode plays, the CC button or Menu → Subtitles

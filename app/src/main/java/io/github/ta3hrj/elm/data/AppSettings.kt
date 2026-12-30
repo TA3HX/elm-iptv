@@ -48,6 +48,33 @@ class AppSettings(private val prefs: SharedPreferences) {
     )
     val subtitleStyle: StateFlow<SubtitleStyle> = _subtitleStyle.asStateFlow()
 
+    private val _subtitleLanguage = MutableStateFlow(prefs.getString(KEY_SUB_LANGUAGE, null).orEmpty())
+    /** Films and episodes that have subtitles in this language start with them; empty = as the stream says. */
+    val subtitleLanguage: StateFlow<String> = _subtitleLanguage.asStateFlow()
+
+    fun setSubtitleLanguage(code: String) {
+        prefs.edit().putString(KEY_SUB_LANGUAGE, code).apply()
+        _subtitleLanguage.value = code
+    }
+
+    private val _externalPlayer = MutableStateFlow(prefs.getString(KEY_EXTERNAL_PLAYER, null).orEmpty())
+    /** Package of the installed player that opens films and episodes instead of ours; empty = our own. */
+    val externalPlayer: StateFlow<String> = _externalPlayer.asStateFlow()
+
+    fun setExternalPlayer(packageName: String) {
+        prefs.edit().putString(KEY_EXTERNAL_PLAYER, packageName).apply()
+        _externalPlayer.value = packageName
+    }
+
+    private val _externalLive = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_LIVE, false))
+    /** [externalPlayer] opens live channels too. */
+    val externalLive: StateFlow<Boolean> = _externalLive.asStateFlow()
+
+    fun setExternalLive(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_EXTERNAL_LIVE, enabled).apply()
+        _externalLive.value = enabled
+    }
+
     private val _autoRefreshHours = MutableStateFlow(prefs.getInt(KEY_AUTO_REFRESH, 12))
     /** Playlist update interval while the app is open; 0 = never. */
     val autoRefreshHours: StateFlow<Int> = _autoRefreshHours.asStateFlow()
@@ -207,6 +234,9 @@ class AppSettings(private val prefs: SharedPreferences) {
         private const val KEY_SUB_SIZE = "subtitle_size"
         private const val KEY_SUB_COLOR = "subtitle_color"
         private const val KEY_SUB_BACKGROUND = "subtitle_background"
+        private const val KEY_SUB_LANGUAGE = "subtitle_language"
+        private const val KEY_EXTERNAL_PLAYER = "external_player"
+        private const val KEY_EXTERNAL_LIVE = "external_player_live"
         private const val KEY_AUTO_REFRESH = "auto_refresh_hours"
         private const val KEY_PROTECT_SETTINGS = "protect_settings"
         private const val KEY_EPG_OFFSET = "epg_offset_"

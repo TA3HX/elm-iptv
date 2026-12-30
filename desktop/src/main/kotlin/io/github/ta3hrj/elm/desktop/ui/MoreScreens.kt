@@ -333,6 +333,19 @@ fun SettingsScreen(state: AppState) {
         Setting(tx("Donanım ile çözme", "Hardware decoding"), tx("Görüntüde bozulma olursa kapatın.", "Turn it off if the picture shows glitches.")) {
             Switch(checked = s.hardwareDecoding, onCheckedChange = { v -> state.updateSettings { it.copy(hardwareDecoding = v) } })
         }
+        Setting(
+            tx("Varsayılan altyazı dili", "Default subtitle language"),
+            tx("Film veya bölümde bu dilde altyazı varsa kendiliğinden açılır. Canlı kanalları etkilemez.", "Turns on by itself when a film or episode has subtitles in this language. Live channels are not affected."),
+        ) {
+            LanguageButton(s.subtitleLanguage, none = tx("Yayına göre", "As the stream says")) { code -> state.updateSettings { it.copy(subtitleLanguage = code) } }
+        }
+        if (state.subtitles.available) {
+            Setting(
+                tx("İnternetten altyazı", "Online subtitles"),
+                tx("Film oynarken altyazı menüsünden aranır (OpenSubtitles.com). Hesapsız günde birkaç altyazı iner; ücretsiz hesap bu hakkı artırır.",
+                    "Search from the subtitle menu while a film plays (OpenSubtitles.com). A few downloads a day work without an account; a free account allows more."),
+            ) { SubtitleAccount(state.subtitles) }
+        }
         Setting(tx("Yetişkin kategorilerini gizle", "Hide adult categories")) {
             Switch(checked = s.hideAdult, onCheckedChange = { v -> state.updateSettings { it.copy(hideAdult = v) } })
         }

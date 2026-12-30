@@ -36,6 +36,9 @@ import io.github.ta3hrj.elm.data.FlagScopes
 import io.github.ta3hrj.elm.data.AppSettings
 import io.github.ta3hrj.elm.data.ChannelOrder
 import io.github.ta3hrj.elm.data.GroupOrder
+import io.github.ta3hrj.elm.core.subtitleLanguageName
+import io.github.ta3hrj.elm.core.subtitleLanguages
+import io.github.ta3hrj.elm.player.ExternalPlayer
 import io.github.ta3hrj.elm.data.SubtitleStyle
 import io.github.ta3hrj.elm.data.SubtitleStyles
 import androidx.compose.foundation.background
@@ -121,6 +124,34 @@ fun SettingsScreen(
     val subtitleUser by onlineSubtitles.user.collectAsStateWithLifecycle()
     var subtitleLogin by remember { mutableStateOf(false) }
     if (subtitleLogin) SubtitleAccountDialog(onDone = {}, onDismiss = { subtitleLogin = false })
+
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    val appSettings = settingsContext.container.settings
+    val subtitleLanguage by appSettings.subtitleLanguage.collectAsStateWithLifecycle()
+    val externalPlayer by appSettings.externalPlayer.collectAsStateWithLifecycle()
+    val externalLive by appSettings.externalLive.collectAsStateWithLifecycle()
+    val players = remember { ExternalPlayer.installed(settingsContext) }
+    var choosingLanguage by remember { mutableStateOf(false) }
+    var choosingPlayer by remember { mutableStateOf(false) }
+    if (choosingLanguage) {
+        OptionsDialog(
+            tx("Varsayılan altyazı dili", "Default subtitle language"),
+            options = listOf(DialogOption(streamDecides(), selected = subtitleLanguage.isEmpty()) { appSettings.setSubtitleLanguage("") }) +
+                subtitleLanguages(if (Lang.english) "en" else "tr", Lang.locale).map { (code, name) ->
+                    DialogOption(name, selected = code == subtitleLanguage) { appSettings.setSubtitleLanguage(code) }
+                },
+            onDismiss = { choosingLanguage = false },
+        )
+    }
+    if (choosingPlayer) {
+        OptionsDialog(
+            tx("Oynatıcı", "Player"),
+            subtitle = if (players.isEmpty()) ExternalPlayer.NOT_FOUND else null,
+            options = listOf(DialogOption("ELM IPTV", selected = players.none { it.packageName == externalPlayer }) { appSettings.setExternalPlayer("") }) +
+                players.map { p -> DialogOption(p.label, selected = p.packageName == externalPlayer) { appSettings.setExternalPlayer(p.packageName) } },
+            onDismiss = { choosingPlayer = false },
+        )
+    }
 
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(SettingsSection.Accounts) }
     var step by remember { mutableStateOf(PinStep.None) }
@@ -375,6 +406,27 @@ fun SettingsScreen(
             }
         }
 
+        item {
+            SettingRow(
+                tx("Film ve dizi oynatıcısı", "Player for films and series"),
+                tx("VLC veya MX Player gibi kurulu bir oynatıcı seçerseniz filmler hep onda açılır. ELM IPTV orada nerede kaldığınızı bilemez.",
+                    "Choose an installed player such as VLC or MX Player and films always open there. ELM IPTV cannot know where you stopped in it."),
+            ) {
+                Button(onClick = { choosingPlayer = true }) { Text(players.firstOrNull { it.packageName == externalPlayer }?.label ?: "ELM IPTV") }
+            }
+        }
+        if (players.any { it.packageName == externalPlayer }) {
+            item {
+                SettingRow(
+                    tx("Canlı kanallar da orada açılsın", "Open live channels there too"),
+                    tx("Kanal değiştirmek için her seferinde ELM IPTV'ye dönmeniz gerekir. IP kameralar ve kayıtlar ELM IPTV'de kalır.",
+                        "To change the channel you come back to ELM IPTV each time. IP cameras and recordings stay in ELM IPTV."),
+                ) {
+                    Button(onClick = { appSettings.setExternalLive(!externalLive) }) { Text(if (externalLive) tx("Açık", "On") else tx("Kapalı", "Off")) }
+                }
+            }
+        }
+
         item { SectionTitle(tx("Görüntü", "Picture")) }
         item {
             SettingRow(
@@ -407,6 +459,17 @@ fun SettingsScreen(
             }
         }
         item { SubtitlePreview(subtitle) }
+        item {
+            SettingRow(
+                tx("Varsayılan altyazı dili", "Default subtitle language"),
+                tx("Film veya bölümde bu dilde altyazı varsa kendiliğinden açılır. Canlı kanalları etkilemez.",
+                    "Turns on by itself when a film or episode has subtitles in this language. Live channels are not affected."),
+            ) {
+                Button(onClick = { choosingLanguage = true }) {
+                    Text(if (subtitleLanguage.isEmpty()) streamDecides() else subtitleLanguageName(subtitleLanguage, Lang.locale))
+                }
+            }
+        }
         if (onlineSubtitles.available) {
             item {
                 SettingRow(
@@ -545,6 +608,8 @@ private fun uiSizeLabel(size: Int): String = when (size) {
     2 -> tx("Büyük", "Large")
     else -> tx("Çok büyük", "Extra large")
 }
+
+private fun streamDecides() = tx("Yayına göre", "As the stream says")
 
 @Composable
 private fun SectionTitle(text: String) {

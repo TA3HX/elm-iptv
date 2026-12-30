@@ -15,6 +15,7 @@ import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import io.github.ta3hrj.elm.core.OpenSubtitles
 import io.github.ta3hrj.elm.desktop.data.Catalog
 import io.github.ta3hrj.elm.desktop.data.Storage
 import io.github.ta3hrj.elm.desktop.data.Updates
@@ -50,7 +51,9 @@ fun main() {
         }
         .build()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val state = AppState(storage, Catalog(http, storage), scope, Updates(http, Updates.buildManifestUrl(), appVersion))
+    val subtitleKey = Thread.currentThread().contextClassLoader?.getResourceAsStream("elm-opensubtitles-key.txt")?.use { it.readBytes().decodeToString().trim() }.orEmpty()
+    val openSubtitles = subtitleKey.ifEmpty { null }?.let { OpenSubtitles(http, it, "ELMIPTV v$appVersion") }
+    val state = AppState(storage, Catalog(http, storage), scope, Updates(http, Updates.buildManifestUrl(), appVersion), openSubtitles)
 
     application {
         // Logos and posters: the same HTTP client, with a disk cache beside the other caches.

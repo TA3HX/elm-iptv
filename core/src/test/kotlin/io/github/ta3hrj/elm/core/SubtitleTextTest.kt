@@ -41,4 +41,12 @@ class SubtitleTextTest {
 
     @Test
     fun somethingElseHasNoLines() = assertTrue(SubtitleText.parse("<html>404</html>").cues.isEmpty())
+
+    @Test
+    fun writesACleanFileThatReadsTheSame() {
+        val text = SubtitleText.parse("9\n01:02:03,040 --> 01:02:05,000\n<i>Şimdi</i>\nikinci\n\n")
+        val file = text.toSrt()
+        assertEquals("\uFEFF1\n01:02:03,040 --> 01:02:05,000\nŞimdi\nikinci\n\n", file)
+        assertEquals(text.cues, SubtitleText.parse(file).cues)
+    }
 }

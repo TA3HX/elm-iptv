@@ -65,6 +65,8 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
 - **Dizi kaydı:** rehberde programın üzerinde Menü (☰) → Dizi kaydı: aynı kanaldaki tüm bölümler rehber güncellendikçe
   kendiliğinden planlanır; Kayıtlar ekranından kapatılır
 - **Harici oynatıcı:** kanal veya film Menü (☰) → Harici oynatıcıda aç (VLC, MX Player…; User-Agent birlikte gider)
+  Film ve diziler her zaman seçtiğiniz oynatıcıda açılabilir (Ayarlar → Film ve dizi oynatıcısı), istenirse canlı kanallar
+  da. O oynatıcıda kalınan yer ELM'e geri gelmez; oynatıcı kaldırılırsa ELM kendi oynatır
 - **Çoklu ekranda ses seçimi:** Menü (☰) → Sesi bu pencereye sabitle; sesli pencerede 🔊 işareti
 - **Xtream Codes** girişi (sunucu, kullanıcı adı, şifre); abonelik bitiş tarihi gösterimi
 - **M3U / M3U8** bağlantısı (`tvg-id`, `tvg-logo`, `group-title`, `#EXTGRP`, `#EXTVLCOPT:http-user-agent`)
@@ -181,6 +183,7 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
 - **Uyku zamanlayıcısı:** Menü (☰) → 15–120 dk; kapanmadan 1 dakika önce uyarı, herhangi bir tuş iptal eder
 - **Oynatma hızı** (film, bölüm, arşiv): 0,75x – 2x
 - **Altyazı görünümü:** boyut, renk ve arka plan (Ayarlar, önizlemeli)
+- **Varsayılan altyazı dili:** seçilen dilde altyazısı olan film ve bölümlerde altyazı kendiliğinden açılır; canlı kanalları etkilemez (Ayarlar)
 - **İnternetten altyazı (film, dizi):** oynatırken CC düğmesi ya da Menü → Altyazı → **İnternetten altyazı bul…**; OpenSubtitles.com'da önce uygulamanın dilinde arar, başka dil seçilebilir, ad düzeltilebilir. Zamanlama ileri geri kaydırılır, indirilen altyazı o film için saklanır. Hesapsız günlük indirme sınırı vardır; kendi ücretsiz OpenSubtitles hesabınızla artar (Ayarlar → Oynatma)
 - **Rehber saat kaydırma:** liste başına ±12 saat, 30 dakikalık adımlarla (Listeler → Rehber)
 - **Ayarları PIN ile koruma:** ebeveyn kilidi Ayarlar'dan kaldırılamasın diye
@@ -252,7 +255,7 @@ kodu Android uygulamasıyla ortaktır (`core/`).
   (`dnf` / `pacman` da olur). Java ayrıca gerekmez, pakete dahildir.
 - **Neler var:** M3U (adres veya yerel dosya) ve Xtream listeleri, kategoriler, kanal arama (Türkçe harf duyarsız),
   favoriler, son izlenenler, şimdi/sonra bilgisi, tam TV rehberi, arşivden izleme, film ve diziler (kaldığı yerden
-  devam), ses ve altyazı seçimi, tam ekran, yetişkin kategorilerini gizleme, Türkçe/İngilizce.
+  devam), ses ve altyazı seçimi, tam ekran, varsayılan altyazı dili, internetten altyazı, yetişkin kategorilerini gizleme, Türkçe/İngilizce.
   Oynatıcıdaki seçenekler düğmesi: görüntü (sığdır/doldur/uzat), film hızı, ses gecikmesi (±500 ms, kaydedilir)
   ve uyku zamanlayıcısı. Kanal veya kategoriye sağ tıklayıp gizleme (Ayarlar'dan geri açılır), kanal ve kategori
   sırası (liste/numara/ad), program adıyla arama (3 harften itibaren), liste başına rehber saat kaydırma,

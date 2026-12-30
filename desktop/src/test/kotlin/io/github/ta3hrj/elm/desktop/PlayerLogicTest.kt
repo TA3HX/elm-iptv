@@ -53,6 +53,13 @@ class PlayerLogicTest {
     }
 
     @Test
+    fun `films start with subtitles in the chosen language, channels do not`() {
+        assertTrue(":sub-language=pt" in VlcOptions.forMedia("UA", 1000, live = false, subtitleLanguage = "pt-br"))
+        assertTrue(VlcOptions.forMedia("UA", 1000, live = true, subtitleLanguage = "tr").none { "sub-language" in it })
+        assertTrue(VlcOptions.forMedia("UA", 1000, live = false).none { "sub-language" in it })
+    }
+
+    @Test
     fun `times and initials`() {
         assertEquals("2:05", formatTime(125_000))
         assertEquals("1:02:03", formatTime(3_723_000))

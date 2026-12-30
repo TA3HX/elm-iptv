@@ -43,7 +43,11 @@ import io.github.ta3hrj.elm.core.OnlineSubtitle
 import io.github.ta3hrj.elm.core.SubtitleException
 import io.github.ta3hrj.elm.core.SubtitleQuery
 import io.github.ta3hrj.elm.core.SubtitleText
-import io.github.ta3hrj.elm.data.SavedSubtitle
+import io.github.ta3hrj.elm.core.SavedSubtitle
+import io.github.ta3hrj.elm.core.label
+import io.github.ta3hrj.elm.core.subtitleLanguageName
+import io.github.ta3hrj.elm.core.subtitleLanguages
+import io.github.ta3hrj.elm.core.subtitleOffsetLabel
 import io.github.ta3hrj.elm.ui.SubtitleAccountDialog
 import io.github.ta3hrj.elm.ui.SubtitleTimingDialog
 import io.github.ta3hrj.elm.ui.TextInputDialog
@@ -198,7 +202,9 @@ class PlayerActivity : ComponentActivity() {
             playerView.isFocusable = true
             playerView.requestFocus()
             lifecycleScope.launch {
-                playlist = repository.playlist(playlistId)
+                val loaded = repository.playlist(playlistId)
+                if (openMediaElsewhere(loaded)) return@launch
+                playlist = loaded
                 if (player != null) playMedia()
             }
             return
@@ -210,7 +216,9 @@ class PlayerActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             playlist = repository.playlist(playlistId)
-            channels = repository.channels(playlistId, query, container.profiles.contentUnlockedNow)
+            val loaded = repository.channels(playlistId, query, container.profiles.contentUnlockedNow)
+            if (openChannelElsewhere(loaded.firstOrNull { it.id == startChannelId })) return@launch
+            channels = loaded
             if (channels.isEmpty()) {
                 showStatus(tx("Kanal bulunamadı.", "Channel not found."))
                 return@launch
@@ -218,6 +226,38 @@ class PlayerActivity : ComponentActivity() {
             index = channels.indexOfFirst { it.id == startChannelId }.coerceAtLeast(0)
             if (player != null) playCurrent(showInfo = true)
         }
+    }
+
+    // ---- "Always open in another player" ---------------------------------------------------------
+
+    /** Hands the film over when the user chose another player in Settings. Files on this device stay here. */
+    private suspend fun openMediaElsewhere(playlist: PlaylistEntity?): Boolean {
+        val request = media ?: return false
+        if (container.settings.externalPlayer.value.isEmpty()) return false
+        val position = request.progressKey?.let { container.vod.progress(request.playlistId, it) }?.positionMs ?: 0L
+        return openElsewhere(request.url, request.title, repository.userAgentFor(playlist), position)
+    }
+
+    private fun openChannelElsewhere(channel: ChannelEntity?): Boolean {
+        if (channel == null || !container.settings.externalLive.value) return false
+        if (!openElsewhere(channel.streamUrl, channel.name, repository.userAgentFor(playlist, channel), 0L)) return false
+        container.appScope.launch { repository.markWatched(channel) }
+        return true
+    }
+
+    private fun openElsewhere(url: String, title: String, userAgent: String, positionMs: Long): Boolean {
+        val chosen = container.settings.externalPlayer.value.ifEmpty { return false }
+        if (!io.github.ta3hrj.elm.core.StreamUrls.isHttp(url)) return false
+        // Uninstalled since it was chosen: play here.
+        val intent = ExternalPlayer.intent(this, url, title, userAgent, positionMs, chosen) ?: return false
+        // The preview's connection may have come along; most providers allow only one.
+        releasePlayer()
+        if (runCatching { startActivity(intent) }.isFailure) {
+            initializePlayer()
+            return false
+        }
+        finish()
+        return true
     }
 
     override fun onStart() {
@@ -661,6 +701,10 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         subtitleMediaKey = key
+        // The next episode: its own subtitles were only off because of the downloaded ones.
+        if (onlineSubtitle?.enabled == true) {
+            player?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build() }
+        }
         onlineSubtitle = null
         subtitleJob?.cancel()
         showOnlineSubtitle()
@@ -759,7 +803,7 @@ class PlayerActivity : ComponentActivity() {
         val options = buildList {
             add(DialogOption(tx("Başka dil…", "Another language…"), Icons.Filled.Language) { chooseSubtitleLanguage(query, language) })
             add(DialogOption(tx("Aranan adı değiştir…", "Change the name…"), Icons.Filled.Edit) { renameSearch = query to language })
-            found.take(MAX_SUBTITLE_RESULTS).forEach { subtitle -> add(DialogOption(resultLabel(subtitle)) { useSubtitle(subtitle, language) }) }
+            found.take(MAX_SUBTITLE_RESULTS).forEach { subtitle -> add(DialogOption(subtitle.label()) { useSubtitle(subtitle, language) }) }
         }
         showMenu(
             if (found.isEmpty()) tx("$languageName altyazı bulunamadı", "No $languageName subtitles found") else tx("$languageName altyazılar", "$languageName subtitles"),
@@ -769,17 +813,6 @@ class PlayerActivity : ComponentActivity() {
             focusOn = if (found.isEmpty()) 0 else 2,
         )
     }
-
-    private fun resultLabel(subtitle: OnlineSubtitle): String = listOfNotNull(
-        subtitle.release.take(90),
-        listOfNotNull(
-            subtitle.feature.take(60).ifEmpty { null },
-            tx("${subtitle.downloads} indirme", "${subtitle.downloads} downloads"),
-            tx("işitme engelliler", "hearing impaired").takeIf { subtitle.hearingImpaired },
-            tx("makine çevirisi", "machine translated").takeIf { subtitle.machineTranslated },
-            tx("yalnızca yabancı konuşmalar", "foreign speech only").takeIf { subtitle.foreignPartsOnly },
-        ).joinToString(" · "),
-    ).joinToString("\n")
 
     private fun chooseSubtitleLanguage(query: SubtitleQuery, current: String) {
         showMenu(
@@ -1211,6 +1244,12 @@ class PlayerActivity : ComponentActivity() {
                     exo.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
                     // An adopted stream already told its frame rate before this listener existed.
                     if (adopted != null) exo.videoFormat?.let { matchFrameRate(it.frameRate) }
+                }
+                if (media != null) {
+                    // Films only: many channels carry subtitles for the hard of hearing in the same language.
+                    container.settings.subtitleLanguage.value.ifEmpty { null }?.let {
+                        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setPreferredTextLanguage(it).build()
+                    }
                 }
                 exo.playWhenReady = true
                 playerView.player = exo

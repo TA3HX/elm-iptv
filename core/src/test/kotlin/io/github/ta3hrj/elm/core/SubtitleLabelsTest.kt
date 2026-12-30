@@ -1,10 +1,10 @@
-package io.github.ta3hrj.elm.player
+package io.github.ta3hrj.elm.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Locale
 
-class OnlineSubtitleOverlayTest {
+class SubtitleLabelsTest {
     private val turkish = Locale.forLanguageTag("tr")
 
     @Test
