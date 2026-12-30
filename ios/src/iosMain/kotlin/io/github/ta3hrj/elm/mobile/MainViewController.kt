@@ -31,7 +31,7 @@ import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 
 /** For Swift, which sees this module but not the names of the shared one. */
-val maxBackupBytes: Int = BackupLimits.MAX_BYTES.toInt()
+val maxBackupBytes: Int = BackupLimits.MAX_BYTES
 
 /** VLC, written in Swift (ios/App/Sources/VlcPlayer.swift). */
 interface NativePlayer {
