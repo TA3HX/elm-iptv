@@ -3,8 +3,11 @@ package io.github.ta3hrj.elm.desktop.player
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import uk.co.caprica.vlcj.binding.lib.LibC
+import uk.co.caprica.vlcj.binding.support.runtime.RuntimeUtil
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
+import uk.co.caprica.vlcj.factory.discovery.strategy.NativeDiscoveryStrategy
 import uk.co.caprica.vlcj.player.base.MarqueePosition
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
@@ -12,6 +15,7 @@ import uk.co.caprica.vlcj.player.component.InputEvents
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
+import java.io.File
 import javax.swing.SwingUtilities
 
 /** A track VLC offers (audio language, subtitle). */
@@ -28,13 +32,40 @@ data class PlayerStatus(
     val muted: Boolean = false,
 )
 
+/**
+ * Finds VLC on Linux in the library folders and the folders directly in them. vlcj's own search follows folder links
+ * without end, so without VLC the app would hang on start instead of saying that VLC is missing.
+ */
+internal class LinuxVlc(private val folders: List<String> = FOLDERS) : NativeDiscoveryStrategy {
+    override fun supported() = true
+
+    override fun discover(): String? {
+        val top = folders.map(::File)
+        val below = top.asSequence().flatMap { it.listFiles(File::isDirectory).orEmpty().sorted() }
+        return (top.asSequence() + below).firstOrNull { has(it, "libvlc.so") && has(it, "libvlccore.so") }?.absolutePath
+    }
+
+    private fun has(folder: File, library: String) = folder.list().orEmpty().any { it == library || it.startsWith("$library.") }
+
+    override fun onFound(path: String) = true
+
+    override fun onSetPluginPath(path: String): Boolean {
+        val plugins = listOf("$path/plugins", "$path/vlc/plugins").firstOrNull { File(it).exists() } ?: return false
+        return LibC.INSTANCE.setenv("VLC_PLUGIN_PATH", plugins, 1) == 0
+    }
+
+    private companion object {
+        val FOLDERS = listOf("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/local/lib64", "/usr/lib", "/usr/local/lib")
+    }
+}
+
 /** VLC on this computer, found once. */
 object Vlc {
     /** Whether VLC (libvlc 3) is installed. */
     val installed: Boolean by lazy {
         // VLC speaks UTF-8 (track names); Windows' own code page would garble it.
         if (System.getProperty("jna.encoding") == null) System.setProperty("jna.encoding", "UTF-8")
-        runCatching { NativeDiscovery().discover() }.getOrDefault(false)
+        runCatching { (if (RuntimeUtil.isNix()) NativeDiscovery(LinuxVlc()) else NativeDiscovery()).discover() }.getOrDefault(false)
     }
 
     /** VLC takes the look of subtitles only when it starts: a new look makes a new [factory] at the next stream. */

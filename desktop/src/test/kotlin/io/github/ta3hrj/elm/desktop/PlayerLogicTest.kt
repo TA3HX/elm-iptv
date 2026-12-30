@@ -87,4 +87,23 @@ class PlayerLogicTest {
         assertEquals(listOf("İstanbul"), AppState.filter(list, "istanbul") { it.name }.map { it.name })
         assertEquals(3, AppState.filter(list, " ") { it.name }.size)
     }
+
+    @Test
+    fun `VLC on Linux is looked for in the library folders and one level below, no deeper`() {
+        val root = java.nio.file.Files.createTempDirectory("vlc").toFile()
+        try {
+            fun put(folder: String, vararg names: String) = java.io.File(root, folder).apply { mkdirs() }.let { d -> names.forEach { java.io.File(d, it).createNewFile() } }
+            val vlc = io.github.ta3hrj.elm.desktop.player.LinuxVlc(listOf("$root/none", "$root/lib"))
+            assertEquals(null, vlc.discover())
+            put("lib/a/b", "libvlc.so.5", "libvlccore.so.9")
+            put("lib", "libvlc.so.5")
+            assertEquals(null, vlc.discover())
+            put("lib/arm", "libvlc.so.5", "libvlccore.so.9")
+            assertEquals(java.io.File(root, "lib/arm").absolutePath, vlc.discover())
+            put("lib", "libvlccore.so")
+            assertEquals(java.io.File(root, "lib").absolutePath, vlc.discover())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

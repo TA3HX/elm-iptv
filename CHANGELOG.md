@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- **Linux:** without VLC installed the app no longer hangs on start; it says that VLC is missing.
+
 ## 1.2.0
 
 - **iPhone and iPad:** a first version, with nearly everything the TV app has. It is not in the App Store: the
