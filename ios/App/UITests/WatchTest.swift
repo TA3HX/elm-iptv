@@ -62,7 +62,8 @@ final class WatchTest: XCTestCase {
         picture("5 full screen")
         if !element("Close").exists { element("Video").tap() }
         tap("Close")
-        XCTAssertTrue(element("All channels").waitForExistence(timeout: 10))
+        // Back in the category that was open, not at the start.
+        XCTAssertTrue(element("Test HLS").waitForExistence(timeout: 10))
 
         // The list is still there after a restart.
         app.terminate()

@@ -29,7 +29,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,12 +51,14 @@ fun App(model: AppModel, rotate: (landscape: Boolean) -> Unit = {}, startTab: Ta
         // Everything is drawn again in the new language when it changes.
         key(model.data.settings.language) {
             CompositionLocalProvider(LocalContentColor provides TextPrimary) {
+                // Keeps the tab, the open category and the scroll position while a channel is watched.
+                val places = rememberSaveableStateHolder()
                 Box(Modifier.fillMaxSize().brandGlow()) {
                     val watching = model.watching
                     when {
                         watching != null -> PlayerScreen(model, watching, rotate)
                         model.playlist == null -> WelcomeScreen(model)
-                        else -> Shell(model, startTab)
+                        else -> places.SaveableStateProvider("shell") { Shell(model, startTab) }
                     }
                     Message(model)
                 }
@@ -66,14 +69,17 @@ fun App(model: AppModel, rotate: (landscape: Boolean) -> Unit = {}, startTab: Ta
 
 @Composable
 private fun Shell(model: AppModel, startTab: Tab) {
-    var tab by remember { mutableStateOf(startTab) }
+    var tab by rememberSaveable { mutableStateOf(startTab) }
+    val places = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-            when (tab) {
-                Tab.CHANNELS -> ChannelsScreen(model)
-                Tab.FAVORITES -> FavoritesScreen(model)
-                Tab.SEARCH -> SearchScreen(model)
-                Tab.SETTINGS -> SettingsScreen(model)
+            places.SaveableStateProvider(tab.name) {
+                when (tab) {
+                    Tab.CHANNELS -> ChannelsScreen(model)
+                    Tab.FAVORITES -> FavoritesScreen(model)
+                    Tab.SEARCH -> SearchScreen(model)
+                    Tab.SETTINGS -> SettingsScreen(model)
+                }
             }
         }
         model.busy?.let { text ->
