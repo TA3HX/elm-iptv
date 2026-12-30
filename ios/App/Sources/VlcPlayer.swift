@@ -20,7 +20,7 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     }
 
     func open(url: String, userAgent: String) {
-        release()
+        dropPlayer()
         guard let address = URL(string: url) else {
             // After open() has returned, like every other message.
             DispatchQueue.main.async { [weak self] in self?.onEvent?("failed") }
@@ -44,7 +44,7 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     }
 
     func close() {
-        release()
+        dropPlayer()
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -88,7 +88,7 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         }
     }
 
-    private func release() {
+    private func dropPlayer() {
         player?.delegate = nil
         player?.stop()
         player = nil
@@ -98,18 +98,18 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     // VLC calls these on the main thread or its own, depending on the version.
 
     func mediaPlayerTimeChanged(_ notification: Notification) {
-        report(notification) { self in
+        report(notification) { owner in
             // The first moving second is the first picture; "playing" alone comes before it.
-            guard !self.started else { return nil }
-            self.started = true
-            self.applyFill()
+            guard !owner.started else { return nil }
+            owner.started = true
+            owner.applyFill()
             return "playing"
         }
     }
 
     func mediaPlayerStateChanged(_ notification: Notification) {
-        report(notification) { self in
-            switch self.player?.state {
+        report(notification) { owner in
+            switch owner.player?.state {
             case .error: return "failed"
             case .ended, .stopped: return "ended"
             default: return nil
