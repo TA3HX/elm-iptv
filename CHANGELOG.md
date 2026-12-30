@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0
+
+- **iPhone and iPad:** a first version, with nearly everything the TV app has. It is not in the App Store: the
+  unsigned `.ipa` on the Releases page has to be signed with your own Apple account (for example with Sideloadly).
+  iOS stops apps in the background, so planned and series recordings are not there, only recording what is on.
+- **Windows and Linux** now have what the TV app has: recording every episode of a series, "continue watching",
+  the next episode by itself, starting a programme over, going on from the archive after a longer pause, typing
+  channel numbers, the look of subtitles, hiding, locking and sorting film and series categories, account
+  details, a connection test, opening a stream in another player, continuing the last channel on start and
+  refreshing the playlist by itself.
+- **Backups** carry the profiles and the locked film and series categories between all versions.
+- **Fixes on Windows and Linux:** "Play from the start" really starts at the beginning, and refreshing the
+  playlist refreshes films and series too.
+- **Safer phone page (Android):** sending a backup from a phone has to be confirmed on the TV, the page closes by
+  itself after 10 minutes, and backups are only downloaded encrypted.
+- **Fixes** from a review of the whole code: more careful handling of damaged lists, guides, backups and updates.
+
 ## 1.1.5
 
 - **Default subtitle language:** choose it once in Settings; films and episodes open with subtitles in that

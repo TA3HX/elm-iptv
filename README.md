@@ -4,8 +4,8 @@
 
 **ELM IPTV** (*Every Live Moment*) is a free, open-source IPTV player for **Fire TV** (Fire OS 6–8) and
 **Android TV / Google TV** (Android 6+), built for the remote control. The same app also runs on
-**Android phones and tablets**, and there are versions for **Windows** and **Linux**. It is only a
-player: it provides and sells no channels, films or series. You add your own provider's
+**Android phones and tablets**, and there are versions for **Windows**, **Linux** and **iPhone / iPad**.
+It is only a player: it provides and sells no channels, films or series. You add your own provider's
 **Xtream Codes** login or **M3U** link.
 
 - Live TV with categories, favorites and your own lists, a TV guide (XMLTV), catch-up and recording
@@ -19,7 +19,8 @@ player: it provides and sells no channels, films or series. You add your own pro
 Downloader app on Fire TV. Only APKs from this page, signed with the developer's key, are official; once
 installed, the app tells you about new versions and installs them itself. Windows (`.msi`) and Linux
 (`.AppImage`) builds are on the same page; they play through the computer's own VLC 3, which must be
-installed.
+installed. The iPhone / iPad version is not in the App Store: the `.ipa` on that page is unsigned and has to be
+signed with your own Apple account, for example with Sideloadly (a free account's signature lasts 7 days).
 
 **Support:** ELM IPTV is free and has no ads. If you would like to support it:
 [GitHub Sponsors](https://github.com/sponsors/TA3HX) (also in the app under About).
@@ -36,7 +37,9 @@ Google LLC. ELM IPTV is not affiliated with or endorsed by them.
 ## Türkçe
 
 **E**very **L**ive **M**oment — Fire TV ve Android TV için kumandayla kullanılan bir IPTV oynatıcı.
-Aynı APK Android telefon ve tabletlerde dokunmatik çalışır; Windows ve Linux için masaüstü sürümü de vardır.
+Aynı APK Android telefon ve tabletlerde dokunmatik çalışır; Windows ve Linux için masaüstü, iPhone ve iPad için
+iOS sürümü de vardır. iOS sürümü App Store'da değildir: Releases'taki imzasız `.ipa` kendi Apple hesabınızla
+(ör. Sideloadly) imzalanarak kurulur; ücretsiz hesabın imzası 7 gün geçerlidir.
 
 ELM IPTV yalnızca bir oynatıcıdır; içerik sağlamaz ve satmaz. Kendi IPTV sağlayıcınızın
 Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
@@ -109,7 +112,7 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
   "Otomatik eşleştirmeye dön" seçenekleri; seçim rehber güncellemelerinde ve yedekte korunur
 - **Parolalı yedek:** Yedekleme → "Parolayla yedekle…": dosya AES-256 ile şifrelenir, geri yüklerken (dosya, adres veya
   telefon sayfası) parola sorulur
-- **Hata günlüğünü telefondan indirme:** Hata günlüğü ve Yedekleme ekranındaki adresten `errors.txt`
+- **Hata günlüğünü telefondan indirme:** Hata günlüğü ekranında aktarım başlatılınca gösterilen adresten `errors.txt`
 - **Ses gecikmesi (dudak senkronu):** oynatırken Menü (☰) → Ses gecikmesi, ±500 ms; tüm kanallar için saklanır
 - **Büyük listelerde düşük bellek:** Xtream kanal, film ve dizi listeleri parça parça okunur (on binlerce içerik)
 - **Türkçe uyumlu arama:** büyük/küçük harf ve ç ğ ı İ ö ş ü fark etmez ("cocuk" → "ÇOCUK", "istanbul" → "İSTANBUL");
@@ -119,9 +122,10 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
 - **PIN deneme sınırı:** 5 yanlış denemeden sonra 30 sn bekleme, her yanlışta iki katına (en çok 15 dk)
 - **Kopan yayına yeniden bağlanma:** kısa denemelerden sonra artan aralıklarla (en çok 60 sn) denemeye devam eder,
   ağ geri gelince hemen bağlanır
-- **Telefondan yedek aktarımı:** Yedekleme ekranı açıkken gösterilen adres (ör. `http://192.168.1.20:8090/?k=…`) aynı ev ağındaki
-  telefon/bilgisayar tarayıcısında açılır; yedek dosyası TV'ye gönderilir ya da TV'deki yedek indirilir (dosya seçicisi olmayan
-  Fire TV için). Adres rastgele bir anahtar içerir ve yalnızca ekran açıkken çalışır. Yedekler silinebilir; en yeni 10 yedek tutulur
+- **Telefondan yedek aktarımı:** Yedekleme ekranında aktarım başlatılınca gösterilen adres (ör.
+  `http://192.168.1.20:8090/?k=…`) aynı ev ağındaki telefon/bilgisayar tarayıcısında açılır; yedek dosyası TV'ye gönderilir
+  (TV'de onaylanır) ya da TV'deki yedek şifreli indirilir (dosya seçicisi olmayan Fire TV için). Adres rastgele bir anahtar
+  içerir ve en çok 10 dakika çalışır. Yedekler silinebilir; en yeni 10 yedek tutulur
 - **Hesap bilgisi:** Hesaplar ve listeler → Hesap: durum, bitiş ve oluşturulma tarihi, en fazla bağlantı, sağlayıcı mesajı;
   çoklu ekran bağlantı sınırını aşacak pencere eklenirken uyarır
 - **Bölümlü Ayarlar:** solda Hesaplar ve sistem / Genel ve görünüm / Oynatma ve görüntü / Ebeveyn kilidi / Gizlenenler
@@ -267,9 +271,13 @@ kodu Android uygulamasıyla ortaktır (`core/`).
   Profiller (her birinin kendi favorileri, listeleri ve kaldığı yerler), çocuk profili (yalnızca seçilen
   kategoriler) ve ebeveyn PIN'i: kategori kilitleme, yetişkin kategorileri, Ayarlar'ı koruma. Çoklu ekran: kanala
   sağ tık → "Çoklu ekranda aç", 4 pencereye kadar; tıklanan pencerenin sesi gelir.
+  Dizi kaydı (rehberde "Bütün bölümleri kaydet"), "İzlemeye devam et", sonraki bölüme kendiliğinden geçiş, "Baştan başlat"
+  ve uzun duraklatmada arşivden devam (arşivi olan kanallarda), film ve dizi kategorilerini gizleme, kilitleme ve
+  sıralama, altyazı boyutu, rengi ve arka planı, hesap bilgisi, bağlantı testi, yayını başka oynatıcıda açma, açılışta
+  son kanal ve listenin kendiliğinden yenilenmesi (uygulama açıkken).
 - **Kısayollar:** Boşluk/K duraklat · F/F11 veya çift tık tam ekran · Esc çık · Yukarı/Aşağı, PgUp/PgDn kanal ·
   Sol/Sağ sar · Ctrl+Yukarı/Aşağı, +/−, tekerlek ses · M sessiz · L kanal listesi · Backspace önceki kanal ·
-  F5/Ctrl+R listeyi yenile.
+  rakamlar kanal numarası · N sonraki bölüm · F5/Ctrl+R listeyi yenile.
 - **Veriler:** Windows'ta `%APPDATA%\ELM IPTV`, Linux'ta `~/.config/elm-iptv` (yalnızca kullanıcı okuyabilir).
   Android sürümüyle eşitlenmez.
 - **Geliştirme:** `./gradlew :desktop:run` (VLC kurulu olmalı), testler `./gradlew :desktop:test`, paketler
@@ -325,6 +333,7 @@ Alternatif: Fire TV'deki **Downloader** uygulamasına Releases sayfasındaki APK
 | `app/src/test/` | Robolectric testleri (`./gradlew :app:testDebugUnitTest`): her eski veritabanı sürümünden geçiş, Türkçe arama, profil başına favoriler, çocuk profili, favori sırası, PIN deneme sınırı. |
 | `app/` | Android uygulaması: Room veritabanı, Compose for TV ekranları, Media3 oynatıcı. |
 | `desktop/` | Windows/Linux sürümü: Compose Multiplatform ekranları, VLC oynatıcı (vlcj), `core/` paylaşılır; testler `./gradlew :desktop:test`. |
+| `ios/` | iPhone/iPad sürümü: Compose Multiplatform ekranları, VLCKit oynatıcı, `core/` paylaşılır; ayrıntılar [ios/README.md](ios/README.md). |
 | `app/schemas/` | Room veritabanı şemaları (sürüm başına). Yükseltmeler (`data/Migrations.kt`) bunlara göre yazılır; kullanıcı verisi korunur. |
 
 Uygulama kimliği: `io.github.ta3hrj.elm` (debug: `io.github.ta3hrj.elm.debug`). Bu kimlik değiştirilmemelidir;

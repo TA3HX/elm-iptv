@@ -306,3 +306,30 @@ jobs:
         with:
           tag_name: ${{ needs.test.outputs.tag }}
           files: desktop/build/appimage/*.AppImage
+
+  # iPhone / iPad: built without any right to write, then added to the release by a job that runs no project code.
+  ios:
+    needs: [test, release]
+    if: ${{ !cancelled() && needs.test.outputs.publish == 'true' && needs.release.result == 'success' }}
+    uses: ./.github/workflows/ios.yml
+    with:
+      release: true
+    secrets:
+      ELM_OPENSUBTITLES_KEY: ${{ secrets.ELM_OPENSUBTITLES_KEY }}
+
+  ios-release:
+    needs: [test, ios]
+    if: ${{ !cancelled() && needs.ios.result == 'success' }}
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.test.outputs.tag }}
+    steps:
+      - name: Add to the GitHub Release
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n ELM-IPTV-iOS-unsigned -D ipa
+          mv ipa/*.ipa "ELM-IPTV-${TAG#v}-ios-unsigned.ipa"
+          gh release upload "$TAG" "ELM-IPTV-${TAG#v}-ios-unsigned.ipa" -R "$GITHUB_REPOSITORY" --clobber

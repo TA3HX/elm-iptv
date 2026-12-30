@@ -1,4 +1,4 @@
-# ELM IPTV for iPhone and iPad (in development)
+# ELM IPTV for iPhone and iPad
 
 - `src/commonMain`: the app itself (Kotlin, Compose Multiplatform), on top of the shared `core` module.
 - `src/iosMain`: files and the bridge to Swift. `App/`: the Swift shell with VLCKit, and the UI test.
@@ -7,9 +7,10 @@
 The [iOS workflow](../.github/workflows/ios.yml) builds an unsigned `.ipa` and tries the app in the simulator.
 On a Mac, run the workflow's steps by hand, then open `App/ELM.xcodeproj`.
 
-M3U and Xtream Codes playlists, live channels, categories, favorites, recently watched, search, TV guide, archive,
-films and series with "continue watching" and "watch later", subtitles from OpenSubtitles.com, IP cameras,
-recording of the channel on screen, and backups that the TV and computer versions read too.
+It has what the TV version has, as far as iOS allows: M3U and Xtream Codes playlists, live channels, favorites and own
+lists, guide, archive, films and series, subtitles from OpenSubtitles.com, IP cameras, up to four channels side by
+side, profiles and PIN, reminders, recording of the channel on screen, other players, and the shared backups.
 
-Not there: profiles, PIN, own lists, planned recordings (iOS stops apps in the background) and matching guide
-channels by hand.
+Not there, because iOS stops apps in the background or does not let them: planned and series recordings, refreshing
+while the app is closed, matching the screen's refresh rate, and installing its own updates (the app only says that a
+new version is out).
