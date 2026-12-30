@@ -67,7 +67,7 @@ class AppModelTest {
     fun anOldListIsDownloadedAgainAndStaysWhenThatFails() = runTest {
         model().addList()
         advanceUntilIdle()
-        time += AppModel.REFRESH_AFTER_MS + 1
+        time += 12 * 3_600_000L + 1
         http.answers.clear()
         val model = model()
         advanceUntilIdle()

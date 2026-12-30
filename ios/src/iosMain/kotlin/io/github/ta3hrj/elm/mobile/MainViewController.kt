@@ -44,6 +44,10 @@ interface NativePlayer {
     fun selectAudio(id: Int)
     fun selectSubtitle(id: Int)
     fun setFill(fill: Boolean)
+    fun setRate(rate: Float)
+    fun setAudioDelay(ms: Int)
+    fun setMuted(muted: Boolean)
+    fun setBuffer(ms: Int)
     fun position(): Long
     fun duration(): Long
     fun seek(ms: Long)
@@ -78,6 +82,10 @@ private class NativeEngine(private val native: NativePlayer) : VideoEngine {
     override fun selectAudio(id: Int) = native.selectAudio(id)
     override fun selectSubtitle(id: Int) = native.selectSubtitle(id)
     override fun setFill(fill: Boolean) = native.setFill(fill)
+    override fun setRate(rate: Float) = native.setRate(rate)
+    override fun setAudioDelay(ms: Int) = native.setAudioDelay(ms)
+    override fun setMuted(muted: Boolean) = native.setMuted(muted)
+    override fun setBuffer(ms: Int) = native.setBuffer(ms)
     override fun position(): Long = native.position()
     override fun duration(): Long = native.duration()
     override fun seek(ms: Long) = native.seek(ms)
@@ -96,18 +104,24 @@ private class NativeEngine(private val native: NativePlayer) : VideoEngine {
     }
 }
 
-/** The app as Swift sees it. */
-class ElmApp(player: NativePlayer, device: Device, cipher: BackupCipher) {
+/** The app as Swift sees it. [newPlayer] makes the players for several channels at once. */
+class ElmApp(player: NativePlayer, newPlayer: () -> NativePlayer, device: Device, cipher: BackupCipher) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> println("ELM: unexpected error ${e::class.simpleName}") },
     )
-    private val model = AppModel(AppFiles(), UrlSessionFetcher(), NativeEngine(player), device, cipher, scope, subtitleKey = OPENSUBTITLES_KEY, now = ::nowMillis)
+    private val model = AppModel(
+        AppFiles(), UrlSessionFetcher(), NativeEngine(player), device, cipher, scope,
+        subtitleKey = OPENSUBTITLES_KEY, newEngine = { NativeEngine(newPlayer()) }, updateUrl = UPDATE_URL, now = ::nowMillis,
+    )
 
     /** [rotate] is called with true for landscape. */
     fun viewController(rotate: (Boolean) -> Unit): UIViewController = ComposeUIViewController { App(model, rotate) }
 
     fun background() = model.background()
     fun foreground() = model.foreground()
+
+    /** The notification of a reminder was touched. */
+    fun openReminder(id: Long) = model.openReminder(id)
 }
 
 private fun nowMillis(): Long = (platform.Foundation.NSDate().timeIntervalSince1970 * 1000).toLong()

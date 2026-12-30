@@ -168,7 +168,13 @@ class FeaturesTest {
         engine.at = 999_000
         advanceTimeBy(1_000)
         engine.onEvent(VideoEngine.Event.ENDED)
+        // First a few seconds to say no.
+        runCurrent()
+        assertEquals(2, model.upNext?.episode?.number)
+        assertEquals(1, engine.opened.size)
+        advanceTimeBy(AppModel.NEXT_AFTER_S * 1_000L + 1)
         assertEquals("http://h.example/series/u/p/9.mkv", engine.opened.last())
+        assertNull(model.upNext)
         assertNull(model.nextEpisode())
         model.stopWatching()
     }

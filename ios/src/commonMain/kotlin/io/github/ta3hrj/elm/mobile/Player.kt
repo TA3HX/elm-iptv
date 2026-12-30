@@ -30,6 +30,14 @@ interface VideoEngine {
     fun selectAudio(id: Int)
     fun selectSubtitle(id: Int)
     fun setFill(fill: Boolean)
+    fun setRate(rate: Float)
+
+    /** Positive plays the sound later. */
+    fun setAudioDelay(ms: Int)
+    fun setMuted(muted: Boolean)
+
+    /** How much is loaded ahead; for streams opened from now on. */
+    fun setBuffer(ms: Int)
 
     /** Writes the running stream to a file called [name]; it ends with [stopRecording] or when the stream closes. */
     fun startRecording(name: String): Boolean
@@ -84,6 +92,7 @@ class Playback(private val engine: VideoEngine, private val scope: CoroutineScop
     private var openedAt = 0L
 
     private var url = ""
+    val address: String? get() = url.ifEmpty { null }
     private var userAgent = ""
     private var film = false
     private var attempt = 0

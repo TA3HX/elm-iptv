@@ -11,26 +11,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.Density
+import io.github.ta3hrj.elm.core.EpgProgramme
 import io.github.ta3hrj.elm.core.SavedSubtitle
 import io.github.ta3hrj.elm.core.VodItem
 import io.github.ta3hrj.elm.core.VodKind
 import io.github.ta3hrj.elm.mobile.ui.App
 import io.github.ta3hrj.elm.mobile.ui.CamerasScreen
+import io.github.ta3hrj.elm.mobile.ui.ChannelMenu
+import io.github.ta3hrj.elm.mobile.ui.ConnectionPage
 import io.github.ta3hrj.elm.mobile.ui.ElmTheme
+import io.github.ta3hrj.elm.mobile.ui.GuideGrid
 import io.github.ta3hrj.elm.mobile.ui.GuideList
+import io.github.ta3hrj.elm.mobile.ui.HiddenPage
+import io.github.ta3hrj.elm.mobile.ui.ListPlace
+import io.github.ta3hrj.elm.mobile.ui.PlaybackPage
+import io.github.ta3hrj.elm.mobile.ui.ProblemsPage
+import io.github.ta3hrj.elm.mobile.ui.ProfileChooser
+import io.github.ta3hrj.elm.mobile.ui.ProfilesPage
+import io.github.ta3hrj.elm.mobile.ui.ProgrammeDialog
+import io.github.ta3hrj.elm.mobile.ui.RemindersPage
 import io.github.ta3hrj.elm.mobile.ui.Tab
 import io.github.ta3hrj.elm.mobile.ui.TextPrimary
 import io.github.ta3hrj.elm.mobile.ui.VodDetail
 import io.github.ta3hrj.elm.mobile.ui.brandGlow
 import io.github.ta3hrj.elm.mobile.ui.drawEmblem
+import java.io.File
+import kotlin.test.Test
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
-import java.io.File
-import kotlin.test.Test
 
 /** Draws every screen; a screen that breaks fails here, without a Mac. With -Dshots=DIR the pictures are kept. */
 class ScreensTest {
@@ -117,6 +129,45 @@ class ScreensTest {
             drawAlone("guide") { GuideList(model, channel) }
             model.watchArchive(channel, model.guide.programmes(channel.streamUrl).first())
             draw("archive") { App(model) }
+        }
+    }
+
+    @Test
+    fun profilesAndSettings() {
+        val now = 1_794_162_600_000L
+        val guide = """<tv><channel id="1"><display-name>TRT 1 HD</display-name></channel><channel id="2"><display-name>ATV HD</display-name></channel>
+            <programme channel="1" start="20261108200000 +0300" stop="20261108210000 +0300"><title>Ana Haber</title><desc>Günün haberleri</desc></programme>
+            <programme channel="1" start="20261108210000 +0300" stop="20261108230000 +0300"><title>Dizi</title></programme>
+            <programme channel="2" start="20261108203000 +0300" stop="20261108220000 +0300"><title>Yarışma</title></programme></tv>"""
+        withModel(now = now, guide = guide) { model ->
+            model.setPin("1234")
+            model.saveProfile(Profile(0, "Ela", Profile.COLORS[1], kids = true, allowedLive = listOf("Çocuk")))
+            model.setGroup(Scopes.LIVE, "Spor", locked = true)
+            model.addToList("Akşam", model.index.all.first())
+            val channel = model.index.all.first()
+            val later = EpgProgramme("1", now + 3_600_000, now + 7_200_000, "Film kuşağı", "Uzun bir açıklama")
+            model.toggleReminder(channel, later)
+            model.setGroup(Scopes.LIVE, "Haber", hidden = true)
+            model.problems.add("Playing failed")
+            drawAlone("grid") { GuideGrid(model, "Tüm kanallar", model.index.all) {} }
+            drawAlone("profiles") { ProfilesPage(model) {} }
+            drawAlone("reminders") { RemindersPage(model) {} }
+            drawAlone("hidden") { HiddenPage(model) {} }
+            drawAlone("playback") { PlaybackPage(model) {} }
+            drawAlone("connection") { ConnectionPage(model) {} }
+            drawAlone("problems") { ProblemsPage(model) {} }
+            drawAlone("programme") { ProgrammeDialog(model, channel, later) {} }
+            drawAlone("channel-menu") { ChannelMenu(model, channel, ListPlace(null)) {} }
+            model.lockNow()
+            draw("locked-list") { App(model) }
+            model.askPin {}
+            draw("pin") { App(model) }
+            model.pinRequest = null
+            drawAlone("chooser") { ProfileChooser(model) }
+            for (c in model.index.all.take(3)) model.addToMulti(c)
+            draw("multi-portrait") { App(model) }
+            draw("multi-landscape", 852, 393) { App(model) }
+            model.closeMulti()
         }
     }
 

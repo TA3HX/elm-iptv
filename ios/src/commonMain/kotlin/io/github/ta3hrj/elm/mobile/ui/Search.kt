@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,16 +113,18 @@ private val Place.label: String
         Place.SERIES -> tx("Diziler", "Series")
     }
 
-/** Programmes now and later; tapping one opens its channel. */
+/** Programmes now and later: one on air opens its channel, a later one can be reminded of. */
 @Composable
 private fun Programmes(model: AppModel, found: List<Pair<Channel, EpgProgramme>>) {
     val now = rememberNow(model)
+    var opened by remember { mutableStateOf<Pair<Channel, EpgProgramme>?>(null) }
     LazyColumn(Modifier.fillMaxSize()) {
         items(found) { (channel, programme) ->
-            Column(Modifier.fillMaxWidth().clickable { model.watch(channel, listOf(channel)) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().clickable { if (programme.start <= now) model.watch(channel, listOf(channel)) else opened = channel to programme }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(programme.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${day(programme.start, now)} ${clock(programme.start)} · ${channel.name}", maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
+    opened?.let { (channel, programme) -> ProgrammeDialog(model, channel, programme) { opened = null } }
 }

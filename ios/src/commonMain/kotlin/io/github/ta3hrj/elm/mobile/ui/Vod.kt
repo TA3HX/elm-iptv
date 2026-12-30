@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -21,13 +22,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,11 +62,16 @@ import io.github.ta3hrj.elm.core.Redact
 import io.github.ta3hrj.elm.core.SeriesInfo
 import io.github.ta3hrj.elm.core.VodItem
 import io.github.ta3hrj.elm.core.VodKind
+import io.github.ta3hrj.elm.core.VodOrder
+import io.github.ta3hrj.elm.core.label
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.mobile.AppModel
+import io.github.ta3hrj.elm.mobile.Scopes
 import io.github.ta3hrj.elm.mobile.Watching
 import io.github.ta3hrj.elm.mobile.episodeMark
 import io.github.ta3hrj.elm.mobile.json
+import io.github.ta3hrj.elm.mobile.setLists
+import kotlinx.serialization.builtins.serializer
 
 private const val ALL = "#all"
 private const val BEGUN = "#begun"
@@ -91,6 +101,8 @@ fun VodScreen(model: AppModel) {
 @Composable
 private fun VodPlaces(model: AppModel, kind: VodKind, chips: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf<String?>(null) }
+    var sorting by remember { mutableStateOf(false) }
     var item by rememberSaveable(stateSaver = VodItemSaver) { mutableStateOf<VodItem?>(null) }
     val places = rememberSaveableStateHolder()
     item?.let { return VodDetail(model, it) { item = null } }
@@ -103,10 +115,12 @@ private fun VodPlaces(model: AppModel, kind: VodKind, chips: @Composable () -> U
                 ALL -> tx("Tümü", "All") to index?.all
                 BEGUN -> tx("İzlemeye devam et", "Continue watching") to model.begun(kind).map { it.item }
                 KEPT -> tx("Sonra izle", "Watch later") to model.kept(kind)
-                else -> key to index?.groups?.firstOrNull { it.name == key }?.items
+                else -> key to index?.groups?.firstOrNull { it.name == key && !it.locked }?.items
             }
             if (group != null) {
-                ScreenTitle(group.first) { open = null }
+                ScreenTitle(group.first, { open = null }) {
+                    if (open != BEGUN && open != KEPT) IconButton(onClick = { sorting = true }) { Icon(Icons.Filled.SwapVert, contentDescription = tx("Sırala", "Sort")) }
+                }
                 VodGrid(model, group.second.orEmpty()) { item = it }
                 return@Column
             }
@@ -118,19 +132,25 @@ private fun VodPlaces(model: AppModel, kind: VodKind, chips: @Composable () -> U
                     TextButton(onClick = { model.loadVod(kind, refresh = true) }) { Text(tx("Yeniden dene", "Try again")) }
                 }
                 index == null -> Loading()
-                index.all.isEmpty() -> EmptyNote(if (kind == VodKind.MOVIE) tx("Bu listede film yok.", "This playlist has no films.") else tx("Bu listede dizi yok.", "This playlist has no series."))
+                index.groups.isEmpty() -> EmptyNote(if (kind == VodKind.MOVIE) tx("Bu listede film yok.", "This playlist has no films.") else tx("Bu listede dizi yok.", "This playlist has no series."))
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     val begun = model.begun(kind).size
                     val kept = model.kept(kind).size
                     if (begun > 0) item { CategoryRow(tx("İzlemeye devam et", "Continue watching"), begun) { open = BEGUN } }
                     if (kept > 0) item { CategoryRow(tx("Sonra izle", "Watch later"), kept) { open = KEPT } }
                     item { CategoryRow(tx("Tümü", "All"), index.all.size) { open = ALL } }
-                    items(index.groups, key = { it.name }) { g -> CategoryRow(g.name, g.items.size) { open = g.name } }
+                    items(index.groups, key = { it.name }) { g -> GroupRow(model, g, { menu = g.name }) { open = g.name } }
                 }
             }
         }
     }
+    if (sorting) VodOrderDialog(model) { sorting = false }
+    menu?.let { GroupMenu(model, Scopes.of(kind), it) { menu = null } }
 }
+
+@Composable
+fun VodOrderDialog(model: AppModel, onClose: () -> Unit) =
+    ChoiceDialog(tx("Film ve dizi sırası", "Order of films and series"), VodOrder.entries.map { it to it.label() }, model.data.settings.vodOrder, onClose) { order -> model.setLists { it.copy(vodOrder = order) } }
 
 @Composable
 private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

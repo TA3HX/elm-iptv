@@ -1,5 +1,6 @@
 import ElmShared
 import UIKit
+import UserNotifications
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -14,10 +15,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
-final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate, UNUserNotificationCenterDelegate {
     var window: UIWindow?
     private let device = PhoneDevice()
-    private lazy var app = ElmApp(player: VlcPlayer(), device: device, cipher: PhoneCipher())
+    private lazy var app: ElmApp = {
+        Recorder.keepLeftovers()
+        return ElmApp(player: VlcPlayer(), newPlayer: { VlcPlayer() }, device: device, cipher: PhoneCipher())
+    }()
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -28,6 +32,27 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = root
         window.makeKeyAndVisible()
         self.window = window
+        UNUserNotificationCenter.current().delegate = self
+        // Opened by touching a reminder.
+        if let answer = options.notificationResponse { open(answer) }
+    }
+
+    /// A reminder is also shown while the app is open.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+    ) { done([.banner, .sound]) }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive answer: UNNotificationResponse,
+        withCompletionHandler done: @escaping () -> Void
+    ) {
+        open(answer)
+        done()
+    }
+
+    private func open(_ answer: UNNotificationResponse) {
+        if let id = Int64(answer.notification.request.identifier) { app.openReminder(id: id) }
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) { app.background() }

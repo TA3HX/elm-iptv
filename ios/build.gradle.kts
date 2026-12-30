@@ -22,6 +22,10 @@ require(openSubtitlesKey.all { it.isLetterOrDigit() }) { "The OpenSubtitles key 
 // -Pelm.appStore=true makes the App Store variant, without recording (see AppModel.RECORDING).
 val appStore: Boolean = providers.gradleProperty("elm.appStore").orNull == "true"
 
+// Where the newest version is announced (see app/build.gradle.kts); the App Store updates its own apps.
+val updateUrl: String = if (appStore) "" else System.getenv("ELM_UPDATE_URL").orEmpty().trim()
+require(updateUrl.isEmpty() || updateUrl.startsWith("https://") && '"' !in updateUrl && '$' !in updateUrl) { "ELM_UPDATE_URL must be an https:// address" }
+
 // The iPhone / iPad app: screens and logic here, the Swift shell (VLC, app start) in ios/App.
 // The JVM target only runs the tests, which also draw the screens to pictures without a Mac.
 kotlin {
@@ -81,12 +85,14 @@ fun writeVersion(): TaskProvider<Task> = tasks.register("writeVersion") {
     val version = appVersion
     val key = openSubtitlesKey
     val store = appStore
+    val update = updateUrl
     inputs.property("version", version)
     inputs.property("key", key)
     inputs.property("store", store)
+    inputs.property("update", update)
     outputs.dir(out)
     doLast {
-        out.get().asFile.resolve("Version.kt").writeText("package io.github.ta3hrj.elm.mobile\n\nconst val APP_VERSION = \"$version\"\ninternal const val OPENSUBTITLES_KEY = \"$key\"\ninternal const val APP_STORE = $store\n")
+        out.get().asFile.resolve("Version.kt").writeText("package io.github.ta3hrj.elm.mobile\n\nconst val APP_VERSION = \"$version\"\ninternal const val OPENSUBTITLES_KEY = \"$key\"\ninternal const val APP_STORE = $store\ninternal const val UPDATE_URL = \"$update\"\n")
     }
 }
 

@@ -24,6 +24,9 @@ interface HttpAnswer {
 /** A small request to a service: a GET, or a POST when [json] is set. */
 class HttpRequest(val url: String, val headers: Map<String, String>, val json: String? = null)
 
+/** [answerMs]: until the server began to answer; [bytes] came in the [readMs] after that. */
+class Measured(val code: Int, val answerMs: Long, val bytes: Long, val readMs: Long)
+
 /** Web requests of the shared code: OkHttp on Android, Windows and Linux; NSURLSession on iOS. */
 interface HttpFetcher {
     /**
@@ -37,6 +40,9 @@ interface HttpFetcher {
      * background thread; the file is never held in memory as a whole.
      */
     suspend fun <T> download(url: String, userAgent: String, read: (code: Int, source: BufferedSource) -> T): T
+
+    /** Reads [url] for at most [maxMs] or [maxBytes] and throws the content away, to measure the connection. */
+    suspend fun measure(url: String, userAgent: String, maxMs: Long, maxBytes: Long): Measured
 
     /** Sends [request]; an answer longer than [maxBytes] is an error. Returns its code and text. */
     suspend fun send(request: HttpRequest, maxBytes: Long): Pair<Int, String>

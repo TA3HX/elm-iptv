@@ -3,6 +3,7 @@ import CryptoKit
 import ElmShared
 import UIKit
 import UniformTypeIdentifiers
+import UserNotifications
 
 /// Files the user chooses, sends or keeps.
 final class PhoneDevice: NSObject, Device, UIDocumentPickerDelegate {
@@ -73,6 +74,35 @@ final class PhoneDevice: NSObject, Device, UIDocumentPickerDelegate {
     }
 
     func shareRecording(name: String) { share(Recorder.finished.appendingPathComponent(name)) {} }
+
+    func remind(id: Int64, title: String, text: String, at: Int64, done: @escaping (KotlinBoolean) -> Void) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
+            DispatchQueue.main.async {
+                guard allowed else { return done(false) }
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = text
+                content.sound = .default
+                let wait = max(1, Double(at) / 1000 - Date().timeIntervalSince1970)
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)
+                center.add(UNNotificationRequest(identifier: String(id), content: content, trigger: trigger)) { problem in
+                    DispatchQueue.main.async { done(KotlinBoolean(bool: problem == nil)) }
+                }
+            }
+        }
+    }
+
+    func forgetReminder(id: Int64) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [String(id)])
+        center.removeDeliveredNotifications(withIdentifiers: [String(id)])
+    }
+
+    func openApp(url: String, done: @escaping (KotlinBoolean) -> Void) {
+        guard let address = URL(string: url) else { return done(false) }
+        UIApplication.shared.open(address, options: [:]) { opened in done(KotlinBoolean(bool: opened)) }
+    }
 
     private func share(_ file: URL, then done: @escaping () -> Void) {
         guard let screen else { return done() }

@@ -13,23 +13,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ta3hrj.elm.core.Channel
+import io.github.ta3hrj.elm.core.EpgProgramme
 import io.github.ta3hrj.elm.core.dateParts
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.mobile.AppModel
 import io.github.ta3hrj.elm.mobile.AppModel.Companion.two
+import io.github.ta3hrj.elm.mobile.reminderOf
 import kotlinx.coroutines.delay
 
 /** The time, to half a minute. */
@@ -66,6 +73,7 @@ fun GuideList(model: AppModel, channel: Channel, playing: Long? = null) {
     val programmes = model.guide.programmes(channel.streamUrl)
     if (programmes.isEmpty()) return EmptyNote(tx("Bu kanalın yayın akışı yok.", "There is no guide for this channel."))
     val now = rememberNow(model)
+    var opened by remember(channel.streamUrl) { mutableStateOf<EpgProgramme?>(null) }
     val at = programmes.indexOfFirst { it.stop > now }.let { if (it < 0) programmes.lastIndex else it }
     LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(maxOf(0, at - 1))) {
         items(programmes) { p ->
@@ -74,7 +82,7 @@ fun GuideList(model: AppModel, channel: Channel, playing: Long? = null) {
             val shown = if (playing == null) onAir else p.start == playing
             Row(
                 Modifier.fillMaxWidth().background(if (shown) Accent.copy(alpha = 0.18f) else Color.Transparent)
-                    .then(if (replay) Modifier.clickable { model.watchArchive(channel, p) } else Modifier)
+                    .clickable { if (replay && !onAir) model.watchArchive(channel, p) else opened = p }
                     .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -86,8 +94,10 @@ fun GuideList(model: AppModel, channel: Channel, playing: Long? = null) {
                     Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (p.stop <= now && !replay) Muted else TextPrimary)
                     p.description?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Muted, style = MaterialTheme.typography.bodySmall) }
                 }
+                if (model.reminderOf(channel, p) != null) Icon(Icons.Filled.Notifications, contentDescription = tx("Hatırlatılacak", "Reminder set"), tint = Gold)
                 if (replay) Icon(Icons.Filled.Replay, contentDescription = tx("Arşivden izle", "Watch from the archive"), tint = Accent)
             }
         }
     }
+    opened?.let { ProgrammeDialog(model, channel, it) { opened = null } }
 }

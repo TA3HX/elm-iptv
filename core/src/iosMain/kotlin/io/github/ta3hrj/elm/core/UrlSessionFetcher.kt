@@ -2,6 +2,8 @@ package io.github.ta3hrj.elm.core
 
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
@@ -56,6 +58,26 @@ class UrlSessionFetcher : HttpFetcher {
             }
         }
         return fetch(sent, maxBytes) { code, source -> code to decodeText(source.readByteArray()) }
+    }
+
+    override suspend fun measure(url: String, userAgent: String, maxMs: Long, maxBytes: Long): Measured {
+        val ended = CompletableDeferred<String?>()
+        val task = session.downloadTaskWithRequest(request(url, mapOf("User-Agent" to userAgent))) { _, _, error -> ended.complete(error?.localizedDescription) }
+        val asked = TimeSource.Monotonic.markNow()
+        task.resume()
+        try {
+            while (task.response == null) {
+                if (ended.isCompleted) throw IOException(ended.await() ?: tx("Yanıt yok", "No answer"))
+                delay(5)
+            }
+            val answerMs = asked.elapsedNow().inWholeMilliseconds
+            val answered = TimeSource.Monotonic.markNow()
+            while (!ended.isCompleted && task.countOfBytesReceived < maxBytes && answered.elapsedNow().inWholeMilliseconds < maxMs) delay(20)
+            val code = (task.response as? NSHTTPURLResponse)?.statusCode?.toInt() ?: 0
+            return Measured(code, answerMs, task.countOfBytesReceived, answered.elapsedNow().inWholeMilliseconds)
+        } finally {
+            task.cancel()
+        }
     }
 
     @OptIn(ExperimentalForeignApi::class)

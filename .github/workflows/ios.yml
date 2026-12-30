@@ -86,6 +86,7 @@ jobs:
       - name: Shared code
         env:
           ELM_OPENSUBTITLES_KEY: ${{ secrets.ELM_OPENSUBTITLES_KEY }}
+          ELM_UPDATE_URL: ${{ vars.ELM_UPDATE_URL }}
         run: >-
           ./gradlew --console=plain
           ${{ matrix.job == 'ipa' && ':ios:linkReleaseFrameworkIosArm64' || ':core:iosSimulatorArm64Test :ios:jvmTest :ios:linkDebugFrameworkIosSimulatorArm64' }}

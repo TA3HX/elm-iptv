@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -36,11 +37,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.mobile.AppModel
+import io.github.ta3hrj.elm.mobile.closeMulti
+import io.github.ta3hrj.elm.mobile.postponeVersion
 import kotlinx.coroutines.delay
 
 enum class Tab { CHANNELS, FILMS, FAVORITES, SEARCH, SETTINGS }
@@ -54,18 +63,67 @@ fun App(model: AppModel, rotate: (landscape: Boolean) -> Unit = {}, startTab: Ta
             CompositionLocalProvider(LocalContentColor provides TextPrimary) {
                 // Keeps the tab, the open category and the scroll position while a channel is watched.
                 val places = rememberSaveableStateHolder()
-                Box(Modifier.fillMaxSize().brandGlow()) {
+                Box(Modifier.fillMaxSize().brandGlow().onTouch { if (model.watching != null || model.multi != null) model.guard.touch() }) {
                     val watching = model.watching
+                    val multi = model.multi
                     when {
                         watching != null -> PlayerScreen(model, watching, rotate)
+                        multi != null -> MultiScreen(model, multi)
                         model.playlist == null -> WelcomeScreen(model)
+                        model.choosingProfile -> ProfileChooser(model)
                         else -> places.SaveableStateProvider("shell") { Shell(model, startTab) }
                     }
                     Message(model)
+                    PinRequest(model)
+                    NewVersion(model)
+                    StillWatching(model)
                 }
             }
         }
     }
+}
+
+/** Hears every touch, also those the buttons take. */
+private fun Modifier.onTouch(action: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) action()
+    }
+}
+
+@Composable
+private fun StillWatching(model: AppModel) {
+    if (!model.guard.asking) return
+    AlertDialog(
+        onDismissRequest = { model.guard.touch() },
+        title = { Text(tx("Hâlâ izliyor musunuz?", "Still watching?")) },
+        text = { Text(tx("Yanıt gelmezse yayın 2 dakika içinde kapanır.", "Without an answer the stream closes in 2 minutes.")) },
+        confirmButton = { TextButton(onClick = { model.guard.touch() }) { Text(tx("Evet, devam et", "Yes, go on")) } },
+        dismissButton = {
+            TextButton(onClick = {
+                model.stopWatching()
+                model.closeMulti()
+            }) { Text(tx("Kapat", "Close")) }
+        },
+    )
+}
+
+@Composable
+private fun NewVersion(model: AppModel) {
+    val version = model.newVersion ?: return
+    val browser = LocalUriHandler.current
+    if (model.watching != null || model.multi != null) return
+    AlertDialog(
+        onDismissRequest = { model.postponeVersion() },
+        title = { Text(tx("Yeni sürüm: $version", "New version: $version")) },
+        text = { Text(tx("Bu uygulama kendini güncelleyemez. Yeni .ipa dosyası indirme sayfasında; ilk kurulumdaki yolla üzerine kurulur, ayarlar kalır.", "This app cannot update itself. The new .ipa file is on the download page; install it over this one as you did the first time, your settings stay.")) },
+        confirmButton = {
+            TextButton(onClick = {
+                model.postponeVersion()
+                browser.openUri("https://github.com/TA3HX/elm-iptv/releases/latest")
+            }) { Text(tx("İndirme sayfası", "Download page")) }
+        },
+        dismissButton = { TextButton(onClick = { model.postponeVersion() }) { Text(tx("Sonra", "Later")) } },
+    )
 }
 
 @Composable

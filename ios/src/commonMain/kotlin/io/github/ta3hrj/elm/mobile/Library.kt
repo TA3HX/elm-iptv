@@ -18,6 +18,7 @@ import io.github.ta3hrj.elm.core.SeriesInfo
 import io.github.ta3hrj.elm.core.SimpleXml
 import io.github.ta3hrj.elm.core.VodItem
 import io.github.ta3hrj.elm.core.VodKind
+import io.github.ta3hrj.elm.core.XtreamAccount
 import io.github.ta3hrj.elm.core.XtreamClient
 import io.github.ta3hrj.elm.core.tx
 import kotlinx.coroutines.CoroutineDispatcher
@@ -51,7 +52,17 @@ private data class KeptGuide(
     val programmes: List<EpgProgramme>,
     /** Where it is from: another address must not show this guide as its own. */
     val urls: List<String> = emptyList(),
+    /** Its channels, id → name, for matching one by hand, and the matches it was read with. */
+    val sources: Map<String, String> = emptyMap(),
+    val manual: Map<String, String> = emptyMap(),
 )
+
+/** [sources]: the guide's own channels, id → name. */
+class LoadedGuide(val guide: Guide, val sources: Map<String, String>) {
+    companion object {
+        val EMPTY = LoadedGuide(Guide.EMPTY, emptyMap())
+    }
+}
 
 /** Asks [check] before every piece and ends a file that unpacks to more than any guide has. */
 private class Watched(private val from: Source, private val check: () -> Unit) : Source by from {
@@ -128,17 +139,21 @@ class Library(
         else -> xtream(p).movieUrl(item.providerId, item.containerExtension)
     }
 
-    /** The guide from [pastDays][Catchup.availableDays] ago to two days ahead; downloaded when the kept one is old. */
-    suspend fun guide(p: SavedPlaylist, content: Content, refresh: Boolean): Guide {
+    /**
+     * The guide from [pastDays][Catchup.availableDays] ago to two days ahead; downloaded when the kept one is old or was
+     * read with other matches than [manual].
+     */
+    suspend fun guide(p: SavedPlaylist, content: Content, refresh: Boolean, manual: Map<String, String> = emptyMap()): LoadedGuide {
         val typed = p.guideUrl.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         val urls = typed.ifEmpty { content.epgUrls }
-        if (urls.isEmpty() || content.live.isEmpty()) return Guide.EMPTY
+        if (urls.isEmpty() || content.live.isEmpty()) return LoadedGuide.EMPTY
         val shift = p.guideShiftMinutes * 60_000L
         val kept = read(guideFile(p.id), KeptGuide.serializer())?.takeIf { it.urls == urls }
-        if (kept != null && !refresh && now() - kept.at in 0..GUIDE_MAX_AGE_MS) return kept.guide(shift)
+        if (kept != null && !refresh && kept.manual == manual && now() - kept.at in 0..GUIDE_MAX_AGE_MS) return kept.guide(shift)
         val pastDays = content.live.maxOf { Catchup.availableDays(it.catchupDays, it.catchupType) }.coerceIn(1, 7)
         val channels = content.live.map { EpgChannelRef(it.streamUrl, it.name, it.epgId) }
         val links = LinkedHashMap<String, String>()
+        val sources = LinkedHashMap<String, String>()
         val programmes = ArrayList<EpgProgramme>()
         var problem: PlaylistException? = null
         val context = coroutineContext
@@ -148,25 +163,30 @@ class Library(
                 val result = online {
                     http.download(url, p.userAgent?.ifBlank { null } ?: userAgent) { code, source ->
                         if (code !in 200..299) throw PlaylistException(tx("Yayın akışı indirilemedi: HTTP ", "Guide download failed: HTTP ") + code)
-                        GuideReader(maxProgrammes = MAX_PROGRAMMES - programmes.size).import(
-                            SimpleXml(Watched(SimpleXml.unzipped(source)) { context.ensureActive() }.buffer()), channels, now() - pastDays * DAY_MS, now() + 2 * DAY_MS, alreadyLinked = links.keys,
+                        GuideReader(maxProgrammes = GuideReader.MAX_PROGRAMMES - programmes.size).import(
+                            SimpleXml(Watched(SimpleXml.unzipped(source)) { context.ensureActive() }.buffer()), channels, now() - pastDays * DAY_MS, now() + 2 * DAY_MS, alreadyLinked = links.keys, manual = manual,
                         )
                     }
                 }
                 result.links.forEach { links[it.streamUrl] = it.epgKey }
                 programmes += result.programmes
+                result.sourceChannels.forEach { sources[it.id] = it.name }
             } catch (e: PlaylistException) {
                 problem = e
             }
         }
         // An old guide is better than none.
-        if (links.isEmpty() && problem != null) return kept?.guide(shift) ?: throw problem
-        val fresh = KeptGuide(now(), links, programmes, urls)
+        if (links.isEmpty() && problem != null) return kept?.guide(shift, manual) ?: throw problem
+        val fresh = KeptGuide(now(), links, programmes, urls, sources, manual)
         write(guideFile(p.id), KeptGuide.serializer(), fresh)
         return fresh.guide(shift)
     }
 
-    private suspend fun KeptGuide.guide(shift: Long): Guide = withContext(background) { Guide.of(links, programmes).shifted(shift) }
+    private suspend fun KeptGuide.guide(shift: Long, chosen: Map<String, String> = emptyMap()): LoadedGuide =
+        withContext(background) { LoadedGuide(Guide.of(links, programmes).withLinks(chosen).shifted(shift), sources) }
+
+    /** Asked again each time: how many connections are in use changes. */
+    suspend fun account(p: SavedPlaylist): XtreamAccount = online { xtream(p).account() }
 
     private fun xtream(p: SavedPlaylist) = XtreamClient(http, p.xtream(), loader.userAgentFor(p.source()))
 
@@ -189,7 +209,6 @@ class Library(
     companion object {
         const val DAY_MS = 86_400_000L
         const val GUIDE_MAX_AGE_MS = 12 * 3_600_000L
-        private const val MAX_PROGRAMMES = 120_000
 
         fun contentFile(id: Long) = "content-$id.json"
         private fun guideFile(id: Long) = "guide-$id.json"

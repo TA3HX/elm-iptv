@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -44,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,13 +72,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.ta3hrj.elm.core.label
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.mobile.AppModel
+import io.github.ta3hrj.elm.mobile.AppModel.Companion.two
+import io.github.ta3hrj.elm.mobile.ExternalPlayer
+import io.github.ta3hrj.elm.mobile.Guard
+import io.github.ta3hrj.elm.mobile.MobileSettings
 import io.github.ta3hrj.elm.mobile.Playback
+import io.github.ta3hrj.elm.mobile.Playback.State
 import io.github.ta3hrj.elm.mobile.Track
 import io.github.ta3hrj.elm.mobile.Watching
+import io.github.ta3hrj.elm.mobile.addToMulti
 import io.github.ta3hrj.elm.mobile.episodeMark
+import io.github.ta3hrj.elm.mobile.openExternally
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.add
 
 /** Upright: the picture above, the channels, guide or subtitles below. Sideways: the picture alone. */
 @Composable
@@ -134,6 +147,7 @@ private fun Video(model: AppModel, watching: Watching, landscape: Boolean, rotat
     var touched by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var subtitlePanel by remember(watching) { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     val live = watching as? Watching.Live
     val state = model.playback.state
     LaunchedEffect(controls, touched, menu, state, watching) {
@@ -147,7 +161,7 @@ private fun Video(model: AppModel, watching: Watching, landscape: Boolean, rotat
     Box(modifier) {
         surface()
         // Only read here, so the time does not draw the whole screen again.
-        model.subtitles?.let { SubtitleLines({ it.lines(model.playback.position) }, landscape, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shown) 48.dp else 0.dp)) }
+        model.subtitles?.let { SubtitleLines({ it.lines(model.playback.position) }, model.data.settings, landscape, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shown) 48.dp else 0.dp)) }
         Box(
             Modifier.fillMaxSize()
                 .semantics { contentDescription = tx("Video", "Video") }
@@ -162,6 +176,8 @@ private fun Video(model: AppModel, watching: Watching, landscape: Boolean, rotat
                         model.stopWatching()
                     }
                     Text(watching.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                    model.guard.sleepAt?.let { Text(clock(it), color = Gold, style = MaterialTheme.typography.labelMedium) }
+                    Control(Icons.Filled.MoreVert, tx("Diğer", "More")) { more = true }
                 }
                 Middle(model, live != null, state, Modifier.align(Alignment.Center)) { touched++ }
                 Row(Modifier.fillMaxWidth().align(Alignment.BottomEnd), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -194,6 +210,8 @@ private fun Video(model: AppModel, watching: Watching, landscape: Boolean, rotat
                 }
             }
         }
+        model.upNext?.let { UpNext(model, it, Modifier.align(Alignment.Center)) }
+        if (more) PlayerMenu(model, watching) { more = false }
         if (model.recording) RecordingMark(model, state, Modifier.align(Alignment.TopEnd).padding(top = if (shown) 56.dp else 16.dp, end = 16.dp))
         model.subtitles?.takeIf { landscape && subtitlePanel }?.let { subtitles ->
             Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(380.dp).background(Background.copy(alpha = 0.94f)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Vertical))) {
@@ -218,14 +236,76 @@ private fun RecordingMark(model: AppModel, state: Playback.State, modifier: Modi
 
 private val Recording = Color(0xFFFF5A6E)
 
+/** The next episode starts by itself unless it is stopped here. */
 @Composable
-private fun SubtitleLines(text: () -> String, large: Boolean, modifier: Modifier) {
+private fun UpNext(model: AppModel, next: Watching.Film, modifier: Modifier) {
+    Column(modifier.padding(16.dp).background(Background.copy(alpha = 0.94f), MaterialTheme.shapes.medium).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(tx("Sonraki bölüm ${model.upNextIn} sn içinde", "Next episode in ${model.upNextIn} s"))
+        Text(next.title, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+        Row {
+            TextButton(onClick = { model.cancelNext() }) { Text(tx("Vazgeç", "Cancel")) }
+            TextButton(onClick = { model.watchFilm(next, fromStart = true) }) { Text(tx("Şimdi oynat", "Play now")) }
+        }
+    }
+}
+
+private enum class More { MENU, SPEED, DELAY, SLEEP, PLAYER }
+
+/** What is needed less often than the buttons on the picture. */
+@Composable
+private fun PlayerMenu(model: AppModel, watching: Watching, onClose: () -> Unit) {
+    var page by remember { mutableStateOf(More.MENU) }
+    val live = watching as? Watching.Live
+    when (page) {
+        More.MENU -> MenuDialog(watching.title, buildList {
+            if (live != null) {
+                model.fromStart(live.channel)?.let { p -> add(Entry(tx("Programı baştan izle", "Watch the programme from its start")) { model.watchArchive(live.channel, p) }) }
+                model.previous?.let { p -> add(Entry(tx("Önceki: ", "Back to ") + p.channel.name) { model.watch(p.channel, p.list) }) }
+                add(Entry(tx("Çoklu ekran", "Side by side")) { model.addToMulti(live.channel) })
+            } else {
+                add(Entry(tx("Hız: ", "Speed: ") + "${model.speed}×", stays = true) { page = More.SPEED })
+            }
+            add(Entry(tx("Ses gecikmesi: ", "Sound delay: ") + delayLabel(model.data.settings.audioDelayMs), stays = true) { page = More.DELAY })
+            add(Entry(tx("Uyku zamanlayıcısı", "Sleep timer") + (model.guard.sleepAt?.let { ": " + clock(it) } ?: ""), stays = true) { page = More.SLEEP })
+            if (watching !is Watching.Recording) add(Entry(tx("Başka oynatıcıda aç…", "Open in another player…"), stays = true) { page = More.PLAYER })
+        }, onClose)
+        More.SPEED -> ChoiceDialog(tx("Hız", "Speed"), AppModel.SPEEDS.map { it to "$it×" }, model.speed, onClose) { model.changeSpeed(it) }
+        More.DELAY -> DelayDialog(model, onClose)
+        More.SLEEP -> ChoiceDialog(tx("Uyku zamanlayıcısı", "Sleep timer"), listOf<Pair<Int?, String>>(null to tx("Kapalı", "Off")) + Guard.SLEEP_MINUTES.map { it to tx("$it dakika", "$it minutes") }, if (model.guard.sleepAt == null) null else -1, onClose) { model.guard.sleepIn(it) }
+        More.PLAYER -> MenuDialog(tx("Başka oynatıcıda aç", "Open in another player"), ExternalPlayer.entries.map { p -> Entry(p.label) { model.openExternally(p) } }, onClose)
+    }
+}
+
+/** Heard at once, so the lips can be watched while changing it. */
+@Composable
+private fun DelayDialog(model: AppModel, onClose: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text(tx("Ses gecikmesi", "Sound delay")) },
+    text = {
+        val ms = model.data.settings.audioDelayMs
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { model.setAudioDelay(ms - 50) }) { Text("−50") }
+            Text(delayLabel(ms), textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            TextButton(onClick = { model.setAudioDelay(ms + 50) }) { Text("+50") }
+        }
+    },
+    confirmButton = { TextButton(onClick = onClose) { Text(tx("Tamam", "OK")) } },
+    dismissButton = { TextButton(onClick = { model.setAudioDelay(0) }) { Text(tx("Sıfırla", "Reset")) } },
+)
+
+private val SUBTITLE_SCALES = listOf(0.8f, 1f, 1.3f, 1.6f)
+
+@Composable
+private fun SubtitleLines(text: () -> String, look: MobileSettings, large: Boolean, modifier: Modifier) {
     val lines by remember(text) { derivedStateOf(text) }
     if (lines.isEmpty()) return
+    val base = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium
+    val scale = SUBTITLE_SCALES.getOrElse(look.subtitleSize) { 1f }
+    val background = when (look.subtitleBackground) { 0 -> Color.Transparent; 2 -> Color.Black; else -> Color.Black.copy(alpha = 0.6f) }
     Text(
-        lines, color = Color.White, textAlign = TextAlign.Center,
-        style = (if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium).copy(shadow = Shadow(Color.Black, Offset(1f, 1f), 6f)),
-        modifier = modifier.padding(horizontal = 24.dp, vertical = if (large) 28.dp else 10.dp).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 6.dp),
+        lines, color = if (look.subtitleColor == 1) Color(0xFFFFE14D) else Color.White, textAlign = TextAlign.Center,
+        style = base.copy(fontSize = base.fontSize * scale, lineHeight = base.lineHeight * scale, shadow = Shadow(Color.Black, Offset(1f, 1f), 6f)),
+        modifier = modifier.padding(horizontal = 24.dp, vertical = if (large) 28.dp else 10.dp).background(background).padding(horizontal = 6.dp),
     )
 }
 
@@ -265,9 +345,9 @@ private fun Middle(model: AppModel, live: Boolean, state: Playback.State, modifi
             }
             Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                 when (state) {
-                    Playback.State.PLAYING -> Control(Icons.Filled.Pause, tx("Duraklat", "Pause"), 48) { model.playback.togglePause() }
+                    Playback.State.PLAYING -> Control(Icons.Filled.Pause, tx("Duraklat", "Pause"), 48) { model.togglePause() }
                     Playback.State.OPENING, Playback.State.RECONNECTING, Playback.State.IDLE -> CircularProgressIndicator(Modifier.size(44.dp))
-                    Playback.State.PAUSED, Playback.State.FAILED, Playback.State.ENDED -> Control(Icons.Filled.PlayArrow, tx("Oynat", "Play"), 48) { model.playback.togglePause() }
+                    Playback.State.PAUSED, Playback.State.FAILED, Playback.State.ENDED -> Control(Icons.Filled.PlayArrow, tx("Oynat", "Play"), 48) { model.togglePause() }
                 }
             }
             Control(if (live) Icons.Filled.SkipNext else Icons.Filled.Forward10, if (live) tx("Sonraki kanal", "Next channel") else tx("10 saniye ileri", "Forward 10 seconds"), 36) {

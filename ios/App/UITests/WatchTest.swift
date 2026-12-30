@@ -88,5 +88,22 @@ final class WatchTest: XCTestCase {
         app.launch()
         XCTAssertTrue(element("Recently watched").waitForExistence(timeout: 20))
         picture("7 after a restart")
+
+        // Two channels side by side, from the menu of a long touch.
+        tap("All channels")
+        XCTAssertTrue(element("Test TS").waitForExistence(timeout: 10))
+        element("Test TS").press(forDuration: 1.2)
+        picture("8 channel menu")
+        tap("Watch side by side")
+        tap("Add a channel")
+        tap("Test HLS")
+        sleep(8)
+        picture("9 side by side")
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Close this window")).count, 2)
+        XCTAssertFalse(element("Did not open").exists)
+        tap("Close")
+        tap("Settings")
+        XCTAssertTrue(element("Profiles and PIN").waitForExistence(timeout: 10))
+        picture("10 settings")
     }
 }

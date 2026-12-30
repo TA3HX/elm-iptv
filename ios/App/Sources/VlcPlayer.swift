@@ -10,6 +10,9 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     private var player: VLCMediaPlayer?
     private var started = false
     private var fill = false
+    private var buffer: Int32 = 1500
+    /// The players that keep the display on, because they show something.
+    private static var showing = Set<ObjectIdentifier>()
     /// Where the running recording is written.
     private var recording: URL?
 
@@ -22,7 +25,6 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
     override init() {
         super.init()
         container.onLayout = { [weak self] in self?.applyFill() }
-        Recorder.keepLeftovers()
     }
 
     func open(url: String, userAgent: String, startMs: Int64) {
@@ -41,7 +43,7 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
 
         let media = VLCMedia(url: address)
         media.addOption(":http-user-agent=\(userAgent)")
-        media.addOption(":network-caching=1500")
+        media.addOption(":network-caching=\(buffer)")
         if address.scheme?.lowercased() == "rtsp" { media.addOption(":rtsp-tcp") }
         if startMs > 0 { media.addOption(":start-time=\(Double(startMs) / 1000)") }
 
@@ -50,18 +52,23 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         player.delegate = self
         player.media = media
         self.player = player
-        UIApplication.shared.isIdleTimerDisabled = true
+        show(true)
         player.play()
     }
 
     func close() {
         dropPlayer()
-        UIApplication.shared.isIdleTimerDisabled = false
+        show(false)
+    }
+
+    private func show(_ on: Bool) {
+        if on { Self.showing.insert(ObjectIdentifier(self)) } else { Self.showing.remove(ObjectIdentifier(self)) }
+        UIApplication.shared.isIdleTimerDisabled = !Self.showing.isEmpty
     }
 
     func setPaused(paused: Bool) {
         if paused { player?.pause() } else { player?.play() }
-        UIApplication.shared.isIdleTimerDisabled = !paused
+        show(!paused)
     }
 
     func position() -> Int64 { started ? player?.time.value?.int64Value ?? 0 : 0 }
@@ -110,6 +117,12 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         self.fill = fill
         applyFill()
     }
+
+    func setRate(rate: Float) { player?.rate = rate }
+    /// VLC counts in microseconds.
+    func setAudioDelay(ms: Int32) { player?.currentAudioPlaybackDelay = Int(ms) * 1000 }
+    func setMuted(muted: Bool) { player?.audio?.isMuted = muted }
+    func setBuffer(ms: Int32) { buffer = ms }
 
     private func tracks(_ names: [Any]?, _ ids: [Any]?, _ current: Int32?) -> [Track] {
         zip(names ?? [], ids ?? []).compactMap { name, id in

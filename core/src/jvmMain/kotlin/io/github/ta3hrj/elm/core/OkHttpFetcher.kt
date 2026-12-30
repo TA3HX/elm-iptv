@@ -44,6 +44,23 @@ class OkHttpFetcher(val http: OkHttpClient) : HttpFetcher {
         }
     }
 
+    override suspend fun measure(url: String, userAgent: String, maxMs: Long, maxBytes: Long): Measured = runInterruptible(Dispatchers.IO) {
+        val address = url.toHttpUrlOrNull() ?: throw IOException(tx("Geçersiz adres", "Invalid address"))
+        val asked = System.nanoTime()
+        http.newCall(Request.Builder().url(address).header("User-Agent", userAgent).build()).execute().use { response ->
+            val answered = System.nanoTime()
+            val source = response.body!!.byteStream()
+            val piece = ByteArray(64 * 1024)
+            var bytes = 0L
+            while (bytes < maxBytes && System.nanoTime() - answered < maxMs * 1_000_000) {
+                val read = source.read(piece)
+                if (read < 0) break
+                bytes += read
+            }
+            Measured(response.code, (answered - asked) / 1_000_000, bytes, (System.nanoTime() - answered) / 1_000_000)
+        }
+    }
+
     private class Answer(private val response: Response) : HttpAnswer {
         override val code: Int get() = response.code
 

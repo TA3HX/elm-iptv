@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import io.github.ta3hrj.elm.core.HttpAnswer
 import io.github.ta3hrj.elm.core.HttpFetcher
 import io.github.ta3hrj.elm.core.HttpRequest
+import io.github.ta3hrj.elm.core.Measured
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.Json
@@ -53,6 +54,8 @@ class FakeHttp(vararg answers: Pair<String, String>) : HttpFetcher {
     override suspend fun <T> download(url: String, userAgent: String, read: (code: Int, source: BufferedSource) -> T): T =
         read(200, Buffer().writeUtf8(answer(url)))
 
+    override suspend fun measure(url: String, userAgent: String, maxMs: Long, maxBytes: Long): Measured = Measured(200, 40, answer(url).length.toLong(), 1_000)
+
     override suspend fun send(request: HttpRequest, maxBytes: Long): Pair<Int, String> {
         sent += request
         return 200 to answer(request.url)
@@ -83,6 +86,14 @@ class FakeEngine : VideoEngine {
     override fun selectAudio(id: Int) = Unit
     override fun selectSubtitle(id: Int) { subtitle = id }
     override fun setFill(fill: Boolean) { isFilled = fill }
+    var speed = 1f
+    var delay = 0
+    var silent = false
+    var ahead = 0
+    override fun setRate(rate: Float) { speed = rate }
+    override fun setAudioDelay(ms: Int) { delay = ms }
+    override fun setMuted(muted: Boolean) { silent = muted }
+    override fun setBuffer(ms: Int) { ahead = ms }
     override fun startRecording(name: String): Boolean { recorded += name; isRecording = true; return true }
     override fun stopRecording() { if (isRecording) { isRecording = false; ended++ } }
     var written = 0L
@@ -103,6 +114,13 @@ class FakeDevice : Device {
     override fun recordings() = files
     override fun deleteRecording(name: String) { files = files.filter { it.name != name } }
     override fun shareRecording(name: String) = Unit
+    val reminders = LinkedHashMap<Long, Long>()
+    var allowsReminders = true
+    val opened = ArrayList<String>()
+    var hasApps = true
+    override fun remind(id: Long, title: String, text: String, at: Long, done: (Boolean) -> Unit) { if (allowsReminders) reminders[id] = at; done(allowsReminders) }
+    override fun forgetReminder(id: Long) { reminders.remove(id) }
+    override fun openApp(url: String, done: (Boolean) -> Unit) { opened += url; done(hasApps) }
 }
 
 /** The cipher of the desktop app's backups, so the tests check the format they share. */

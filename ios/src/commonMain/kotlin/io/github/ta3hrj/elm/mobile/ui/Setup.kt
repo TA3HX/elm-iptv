@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -40,12 +39,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.ta3hrj.elm.core.WebUrl
+import io.github.ta3hrj.elm.core.label
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.mobile.AppModel
 import io.github.ta3hrj.elm.mobile.SavedPlaylist
@@ -76,15 +79,17 @@ fun WelcomeScreen(model: AppModel) {
     }
 }
 
-/** Xtream login or M3U address; the playlist is kept only when it opens. */
+/** Xtream login or M3U address, new or of [editing]; it is kept only when the playlist opens. */
 @Composable
-fun ColumnScope.AddPlaylistForm(model: AppModel, onAdded: () -> Unit) {
-    var xtream by rememberSaveable { mutableStateOf(true) }
-    var name by rememberSaveable { mutableStateOf("") }
-    var server by rememberSaveable { mutableStateOf("") }
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var url by rememberSaveable { mutableStateOf("") }
+fun ColumnScope.AddPlaylistForm(model: AppModel, editing: SavedPlaylist? = null, onAdded: () -> Unit) {
+    var xtream by rememberSaveable { mutableStateOf(editing?.isXtream ?: true) }
+    var name by rememberSaveable { mutableStateOf(editing?.name.orEmpty()) }
+    var server by rememberSaveable { mutableStateOf(editing?.server.orEmpty()) }
+    var username by rememberSaveable { mutableStateOf(editing?.username.orEmpty()) }
+    var password by remember { mutableStateOf(editing?.password.orEmpty()) }
+    var url by rememberSaveable { mutableStateOf(editing?.url.orEmpty()) }
+    var userAgent by rememberSaveable { mutableStateOf(editing?.userAgent.orEmpty()) }
+    var hls by rememberSaveable { mutableStateOf(editing?.liveFormat == "m3u8") }
     var working by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -101,31 +106,36 @@ fun ColumnScope.AddPlaylistForm(model: AppModel, onAdded: () -> Unit) {
     } else {
         Field(url, { url = it }, tx("Liste adresi (http://…)", "Playlist address (http://…)"), KeyboardType.Uri, !working)
     }
+    if (editing != null) {
+        if (xtream) SwitchRow(tx("Kanalları HLS (m3u8) olarak iste", "Ask for channels as HLS (m3u8)"), hls) { hls = it }
+        Field(userAgent, { userAgent = it }, tx("User-Agent (boş: varsayılan)", "User-Agent (empty: the usual one)"), KeyboardType.Ascii, !working)
+    }
     Field(name, { name = it }, tx("Ad (isteğe bağlı)", "Name (optional)"), KeyboardType.Text, !working)
     problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(vertical = 6.dp)) }
     Button(
         enabled = !working && if (xtream) server.isNotBlank() && username.isNotBlank() && password.isNotBlank() else url.isNotBlank(),
         onClick = {
-            val draft = SavedPlaylist(
-                id = 0,
+            val draft = (editing ?: SavedPlaylist(0, "", "")).copy(
                 name = name.trim().ifEmpty { defaultName(if (xtream) server else url) },
                 type = if (xtream) SavedPlaylist.TYPE_XTREAM else SavedPlaylist.TYPE_M3U,
                 url = if (xtream) "" else url.trim(),
                 server = if (xtream) server.trim() else "",
                 username = if (xtream) username.trim() else "",
                 password = if (xtream) password.trim() else "",
+                userAgent = userAgent.trim().ifEmpty { null },
+                liveFormat = if (hls) "m3u8" else "ts",
             )
             working = true
             problem = null
             scope.launch {
-                problem = model.addPlaylist(draft)
+                problem = if (editing == null) model.addPlaylist(draft) else model.editPlaylist(draft)
                 working = false
                 if (problem == null) onAdded()
             }
         },
         modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(top = 10.dp).height(50.dp),
     ) {
-        if (working) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text(tx("Listeyi ekle", "Add the playlist"))
+        if (working) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text(if (editing == null) tx("Listeyi ekle", "Add the playlist") else tx("Kaydet", "Save"))
     }
 }
 
