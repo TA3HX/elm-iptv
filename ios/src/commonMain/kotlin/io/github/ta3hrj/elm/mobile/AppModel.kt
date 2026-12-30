@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -192,13 +193,15 @@ class AppModel(
     suspend fun addPlaylist(draft: SavedPlaylist): String? {
         return try {
             val loaded = library.download(draft)
-            val saved = draft.copy(id = data.nextId())
-            library.keep(saved.id, loaded.content)
-            val fresh = saved.copy(updatedAt = now(), expiresAt = loaded.expiresAt)
-            update { it.copy(playlists = it.playlists + fresh, settings = it.settings.copy(activePlaylistId = fresh.id)) }
-            clear()
-            show(loaded.content)
-            loadGuide(refresh = false)
+            finish {
+                val saved = draft.copy(id = data.nextId())
+                library.keep(saved.id, loaded.content)
+                val fresh = saved.copy(updatedAt = now(), expiresAt = loaded.expiresAt)
+                update { it.copy(playlists = it.playlists + fresh, settings = it.settings.copy(activePlaylistId = fresh.id)) }
+                clear()
+                show(loaded.content)
+                loadGuide(refresh = false)
+            }
             null
         } catch (e: PlaylistException) {
             Redact.text(e.message.orEmpty())
@@ -209,20 +212,28 @@ class AppModel(
     suspend fun editPlaylist(changed: SavedPlaylist): String? {
         return try {
             val loaded = library.download(changed)
-            library.forget(changed.id)
-            library.keep(changed.id, loaded.content)
-            val fresh = changed.copy(updatedAt = now(), expiresAt = loaded.expiresAt)
-            update { d -> d.copy(playlists = d.playlists.map { if (it.id == fresh.id) fresh else it }) }
-            if (fresh.id == playlist?.id) {
-                clear()
-                show(loaded.content)
-                loadGuide(refresh = false)
+            finish {
+                library.forget(changed.id)
+                library.keep(changed.id, loaded.content)
+                val fresh = changed.copy(updatedAt = now(), expiresAt = loaded.expiresAt)
+                update { d -> d.copy(playlists = d.playlists.map { if (it.id == fresh.id) fresh else it }) }
+                if (fresh.id == playlist?.id) {
+                    clear()
+                    show(loaded.content)
+                    loadGuide(refresh = false)
+                }
             }
             null
         } catch (e: PlaylistException) {
             Redact.text(e.message.orEmpty())
         }
     }
+
+    /**
+     * Does [work] to its end even when the screen that asked for it goes: the first playlist closes the welcome
+     * screen as soon as it is kept, before its channels are shown.
+     */
+    private suspend fun finish(work: suspend () -> Unit) = scope.async { work() }.await()
 
     fun selectPlaylist(id: Long) {
         if (id == playlist?.id) return

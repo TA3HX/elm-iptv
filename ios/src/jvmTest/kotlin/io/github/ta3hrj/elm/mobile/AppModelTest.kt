@@ -1,12 +1,17 @@
 package io.github.ta3hrj.elm.mobile
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -52,6 +57,26 @@ class AppModelTest {
         assertEquals(3, again.index.all.size)
         assertEquals(1, http.requests.size)
         assertNull(again.message)
+    }
+
+    /** The welcome screen goes as soon as there is a playlist, and what it started ends with it. */
+    @Test
+    fun theScreenThatAddsAPlaylistMayGoBeforeItIsShown() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        lateinit var model: AppModel
+        var screen: Job? = null
+        val background = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                if (screen != null && model.playlist != null) screen?.cancel()
+                dispatcher.dispatch(context, block)
+            }
+        }
+        model = AppModel(files, http, engine, FakeDevice(), JvmCipher, CoroutineScope(SupervisorJob() + dispatcher), background, now = { time })
+        val adding = launch(dispatcher) { model.addList() }
+        screen = adding
+        advanceUntilIdle()
+        assertTrue(adding.isCancelled)
+        assertEquals(3, model.index.all.size)
     }
 
     @Test
