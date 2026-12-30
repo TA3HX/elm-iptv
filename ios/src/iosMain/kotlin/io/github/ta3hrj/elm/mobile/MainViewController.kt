@@ -7,6 +7,7 @@ import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.compose.ui.window.ComposeUIViewController
+import io.github.ta3hrj.elm.core.BackupLimits
 import io.github.ta3hrj.elm.core.UrlSessionFetcher
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.mobile.ui.App
@@ -28,6 +29,9 @@ import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeToURL
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
+
+/** For Swift, which sees this module but not the names of the shared one. */
+val maxBackupBytes: Int = BackupLimits.MAX_BYTES.toInt()
 
 /** VLC, written in Swift (ios/App/Sources/VlcPlayer.swift). */
 interface NativePlayer {

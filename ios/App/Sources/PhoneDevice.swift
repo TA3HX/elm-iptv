@@ -32,7 +32,7 @@ final class PhoneDevice: NSObject, Device, UIDocumentPickerDelegate {
 
     /// Nil for a file larger than any backup; it is not read further than that.
     private static func readBackup(_ url: URL) -> String? {
-        let most = Int(BackupLimits.shared.MAX_BYTES)
+        let most = Int(MainViewControllerKt.maxBackupBytes)
         guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
         guard let data = try? file.read(upToCount: most + 1), data.count <= most else { return nil }
