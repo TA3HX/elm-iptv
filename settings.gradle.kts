@@ -18,4 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "elm-iptv"
-include(":core", ":ffmpeg", ":app", ":desktop")
+include(":core", ":ffmpeg", ":app", ":desktop", ":ios")

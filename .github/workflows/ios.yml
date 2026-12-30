@@ -1,0 +1,143 @@
+name: iOS
+
+# The iPhone / iPad app, on its own branch for now. Makes an unsigned .ipa (each tester signs it with their own
+# Apple account) and tries the app in the simulator. No secrets are used and nothing is published.
+on:
+  push:
+    branches: [ios]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VLCKIT_URL: https://download.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.7.5-a213fd11-6de05adc.tar.xz
+  VLCKIT_SHA256: a76f7a6cfcde4209b56f943e6e18400659d8a7a93ff482f8b1d059468d11e6be
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - job: ipa
+          - job: simulator
+    name: ${{ matrix.job }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - name: Cache VLCKit
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ios/App/Vendor
+          key: vlckit-${{ env.VLCKIT_SHA256 }}
+
+      - name: Cache the Kotlin/Native compiler
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.konan
+          key: konan-${{ hashFiles('gradle/libs.versions.toml') }}
+
+      - name: Tools and VLCKit
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          set -euo pipefail
+          brew install -q xcodegen ${{ matrix.job == 'simulator' && 'ffmpeg' || '' }} &
+          tools=$!
+          if [ ! -d ios/App/Vendor/MobileVLCKit.xcframework ]; then
+            curl -fsSL -o "$RUNNER_TEMP/vlckit.tar.xz" "$VLCKIT_URL"
+            echo "$VLCKIT_SHA256  $RUNNER_TEMP/vlckit.tar.xz" | shasum -a 256 -c -
+            mkdir -p "$RUNNER_TEMP/vlckit" ios/App/Vendor
+            tar -xJf "$RUNNER_TEMP/vlckit.tar.xz" -C "$RUNNER_TEMP/vlckit" --exclude '*/dSYMs/*' --exclude '*/doc/*'
+            # Without the debug symbols (removed from the list too) and the 32-bit code of old iPhones.
+            kit="$RUNNER_TEMP/vlckit/MobileVLCKit-binary/MobileVLCKit.xcframework"
+            for i in 0 1; do /usr/libexec/PlistBuddy -c "Delete :AvailableLibraries:$i:DebugSymbolsPath" "$kit/Info.plist" || true; done
+            cp "$RUNNER_TEMP/vlckit/MobileVLCKit-binary/COPYING.txt" ios/App/Vendor/
+            mv "$kit" ios/App/Vendor/
+          fi
+          wait $tools
+
+      - name: Shared code
+        run: >-
+          ./gradlew --console=plain
+          ${{ matrix.job == 'ipa' && ':ios:linkReleaseFrameworkIosArm64' || ':core:iosSimulatorArm64Test :ios:jvmTest :ios:linkDebugFrameworkIosSimulatorArm64' }}
+
+      - name: Xcode project
+        working-directory: ios/App
+        run: xcodegen --quiet
+
+      - name: Make the .ipa
+        if: matrix.job == 'ipa'
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/App/ELM.xcodeproj -scheme ELM -configuration Release -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER build -quiet
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/ELM IPTV.app" "$RUNNER_TEMP/ipa/Payload/"
+          app="$RUNNER_TEMP/ipa/Payload/ELM IPTV.app"
+          vlc="$app/Frameworks/MobileVLCKit.framework"
+          lipo -thin arm64 "$vlc/MobileVLCKit" -output "$vlc/MobileVLCKit.arm64" && mv "$vlc/MobileVLCKit.arm64" "$vlc/MobileVLCKit"
+          rm -rf "$vlc/_CodeSignature" "$vlc/Headers" "$vlc/PrivateHeaders" "$vlc/Modules"
+          cp LICENSE "$app/LICENSE.txt"; cp ios/App/Vendor/COPYING.txt "$app/VLCKit-LICENSE.txt"
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Info.plist")
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "ELM-IPTV-iOS-$version-$GITHUB_RUN_NUMBER.ipa" Payload)
+          ls -lh "$RUNNER_TEMP/ipa"; du -sh "$app"/* | sort -h | tail -5; lipo -info "$app/ELM IPTV" "$vlc/MobileVLCKit"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.job == 'ipa'
+        with:
+          name: ELM-IPTV-iOS-unsigned
+          path: ${{ runner.temp }}/ipa/*.ipa
+          retention-days: 7
+          compression-level: 0
+
+      - name: Test playlist
+        if: matrix.job == 'simulator'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tv" && cd "$RUNNER_TEMP/tv"
+          ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -t 120 \
+            -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -c:a aac -f mpegts test.ts
+          ffmpeg -v error -i test.ts -c copy -f hls -hls_time 4 -hls_list_size 0 test.m3u8
+          printf '#EXTM3U\n#EXTINF:-1 group-title="Test",Test TS\nhttp://localhost:8099/test.ts\n#EXTINF:-1 group-title="Test",Test HLS\nhttp://localhost:8099/test.m3u8\n' > list.m3u
+          nohup python3 -m http.server 8099 > server.log 2>&1 &
+
+      - name: Try the app in the simulator
+        if: matrix.job == 'simulator'
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/ELM.xcodeproj -scheme ELM -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/dd" \
+            -resultBundlePath "$RUNNER_TEMP/result.xcresult" CODE_SIGNING_ALLOWED=NO test 2>&1 | grep -vE '^(    |CompileC|SwiftCompile)' | tail -400
+
+      - name: Pictures from the simulator
+        if: always() && matrix.job == 'simulator'
+        run: |
+          cat "$RUNNER_TEMP/tv/server.log" | tail -30 || true
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/pictures" || true
+          mkdir -p "$RUNNER_TEMP/pictures"; cp ~/Library/Logs/DiagnosticReports/*ELM* "$RUNNER_TEMP/pictures/" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && matrix.job == 'simulator'
+        with:
+          name: simulator-pictures
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3

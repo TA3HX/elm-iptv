@@ -11,6 +11,7 @@ import io.github.ta3hrj.elm.core.EpgLink
 import io.github.ta3hrj.elm.core.EpgProgramme
 import io.github.ta3hrj.elm.core.PlaylistException
 import io.github.ta3hrj.elm.core.PlaylistLoader
+import io.github.ta3hrj.elm.core.openGuide
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow

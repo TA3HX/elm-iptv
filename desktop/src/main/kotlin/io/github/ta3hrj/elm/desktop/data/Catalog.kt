@@ -10,6 +10,8 @@ import io.github.ta3hrj.elm.core.M3uParser
 import io.github.ta3hrj.elm.core.M3uVod
 import io.github.ta3hrj.elm.core.PlaylistException
 import io.github.ta3hrj.elm.core.PlaylistLoader
+import io.github.ta3hrj.elm.core.openGuide
+import io.github.ta3hrj.elm.core.parsePlaylist
 import io.github.ta3hrj.elm.core.PlaylistSource
 import io.github.ta3hrj.elm.core.SeriesInfo
 import io.github.ta3hrj.elm.core.VodItem

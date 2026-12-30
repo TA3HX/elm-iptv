@@ -1,0 +1,68 @@
+# XcodeGen makes ELM.xcodeproj from this file: `xcodegen` in this folder.
+name: ELM
+options:
+  bundleIdPrefix: io.github.ta3hrj
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  ELM:
+    type: application
+    platform: iOS
+    sources: [Sources, Assets.xcassets]
+    dependencies:
+      - framework: Vendor/MobileVLCKit.xcframework
+        embed: true
+    settings:
+      base:
+        PRODUCT_NAME: ELM IPTV
+        PRODUCT_MODULE_NAME: ELM
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.ta3hrj.elm
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+        # The shared Kotlin code, built before by Gradle (see .github/workflows/ios.yml).
+        FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]: $(inherited) $(SRCROOT)/../build/bin/iosArm64/releaseFramework
+        FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]: $(inherited) $(SRCROOT)/../build/bin/iosSimulatorArm64/debugFramework
+        OTHER_LDFLAGS: $(inherited) -framework ElmShared -lc++
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: ELM IPTV
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, tr]
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        CADisableMinimumFrameDurationOnPhone: true
+        UILaunchScreen: { UIColorName: LaunchBackground }
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Most playlists and streams are plain http addresses the user types in.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        NSLocalNetworkUsageDescription: To play playlists and streams from devices in your home network.
+  ELMUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: ELM
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.ta3hrj.elm.uitests
+schemes:
+  ELM:
+    build:
+      targets:
+        ELM: all
+        ELMUITests: [test]
+    test:
+      targets: [ELMUITests]

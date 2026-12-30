@@ -1,6 +1,44 @@
 plugins {
-    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
+}
+
+// commonMain: shared by every platform. jvmMain: Android, Windows and Linux. iosMain: iPhone and iPad.
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
+    jvm {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
+    iosArm64()
+    iosSimulatorArm64()
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.okio)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        jvmMain.dependencies {
+            api(libs.okhttp)
+            // XmlPullParser is built into Android; the JVM build only compiles (and tests) against kxml2.
+            compileOnly(libs.kxml2)
+        }
+        jvmTest.dependencies {
+            implementation(libs.junit)
+            implementation(libs.okhttp.mockwebserver)
+            implementation(libs.kxml2)
+        }
+        iosMain.dependencies {
+            implementation(libs.kotlinx.serialization.json.okio)
+        }
+    }
 }
 
 java {
@@ -8,28 +46,12 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
-
-dependencies {
-    implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.kotlinx.serialization.json)
-    api(libs.okhttp)
-    // XmlPullParser is built into Android; the JVM build only compiles (and tests) against kxml2.
-    compileOnly(libs.kxml2)
-
-    testImplementation(libs.junit)
-    testImplementation(libs.okhttp.mockwebserver)
-    testImplementation(libs.kxml2)
-    testImplementation(libs.kotlinx.coroutines.core)
-}
+// The same task name as in the other modules.
+tasks.register("test") { dependsOn("jvmTest") }
 
 // core runs on Android down to API 22 (Fire OS 5): fail the build on Java APIs newer than that.
 tasks.register("checkAndroidApiUsage") {
-    val sources = fileTree("src/main/kotlin") { include("**/*.kt") }
+    val sources = fileTree("src") { include("commonMain/**/*.kt", "jvmMain/**/*.kt") }
     inputs.files(sources)
     doLast {
         val banned = Regex("""\.(putIfAbsent|computeIfAbsent|computeIfPresent|getOrDefault|removeIf|stream)\(|java\.time\.|java\.util\.Base64""")
@@ -63,4 +85,4 @@ tasks.register("checkAndroidApiUsage") {
     }
 }
 tasks.named("check") { dependsOn("checkAndroidApiUsage") }
-tasks.named("test") { dependsOn("checkAndroidApiUsage") }
+tasks.named("jvmTest") { dependsOn("checkAndroidApiUsage") }

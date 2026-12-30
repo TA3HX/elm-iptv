@@ -16,3 +16,8 @@ keystore.properties
 
 # Local preview server config (machine-specific paths)
 .claude/launch.json
+
+# iPhone / iPad: made by XcodeGen, and VLCKit downloaded by the build
+ios/App/ELM.xcodeproj/
+ios/App/Info.plist
+ios/App/Vendor/
