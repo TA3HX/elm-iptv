@@ -1,5 +1,8 @@
 package io.github.ta3hrj.elm.desktop.ui
 
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import io.github.ta3hrj.elm.core.ConnectionTest
 import io.github.ta3hrj.elm.core.readBackupText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -143,6 +146,7 @@ private fun Section(title: String) {
 fun PlaylistsScreen(state: AppState, welcome: Boolean) {
     var editing by remember { mutableStateOf<SavedPlaylist?>(null) }
     var removing by remember { mutableStateOf<SavedPlaylist?>(null) }
+    var account by remember { mutableStateOf<SavedPlaylist?>(null) }
     editing?.let { p ->
         PlaylistForm(p, onSave = { state.addOrUpdatePlaylist(it); editing = null; state.screen = io.github.ta3hrj.elm.desktop.Screen.Live }, onCancel = { editing = null })
         return
@@ -179,6 +183,7 @@ fun PlaylistsScreen(state: AppState, welcome: Boolean) {
                                 color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        if (p.isXtream) TextButton(onClick = { account = p }) { Text(tx("Hesap", "Account")) }
                         TextButton(onClick = { editing = p }) { Text(tx("Düzenle", "Edit")) }
                         TextButton(onClick = { removing = p }) { Text(tx("Sil", "Delete")) }
                     }
@@ -186,6 +191,7 @@ fun PlaylistsScreen(state: AppState, welcome: Boolean) {
             }
         }
     }
+    account?.let { p -> AccountDialog(state, p) { account = null } }
     removing?.let { p ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -340,6 +346,12 @@ fun SettingsScreen(state: AppState) {
         ) {
             LanguageButton(s.subtitleLanguage, none = tx("Yayına göre", "As the stream says")) { code -> state.updateSettings { it.copy(subtitleLanguage = code) } }
         }
+        fun <T> chips(options: List<Pair<T, String>>, current: T, set: (DesktopSettings, T) -> DesktopSettings): @Composable () -> Unit = {
+            for ((value, label) in options) FilterChip(selected = value == current, onClick = { state.updateSettings { set(it, value) } }, label = { Text(label) })
+        }
+        Setting(tx("Altyazı boyutu", "Subtitle size"), content = chips(listOf(0 to tx("Küçük", "Small"), 1 to "Normal", 2 to tx("Büyük", "Large"), 3 to tx("Çok büyük", "Very large")), s.subtitleSize) { it, v -> it.copy(subtitleSize = v) })
+        Setting(tx("Altyazı rengi", "Subtitle colour"), content = chips(listOf(0 to tx("Beyaz", "White"), 1 to tx("Sarı", "Yellow")), s.subtitleColor) { it, v -> it.copy(subtitleColor = v) })
+        Setting(tx("Altyazı arka planı", "Subtitle background"), content = chips(listOf(0 to tx("Yok", "None"), 1 to tx("Yarı saydam", "See-through"), 2 to tx("Siyah", "Black")), s.subtitleBackground) { it, v -> it.copy(subtitleBackground = v) })
         if (state.subtitles.available) {
             Setting(
                 tx("İnternetten altyazı", "Online subtitles"),
@@ -360,6 +372,22 @@ fun SettingsScreen(state: AppState) {
                 FilterChip(selected = s.groupSort == value, onClick = { state.updateSettings { it.copy(groupSort = value) } }, label = { Text(label) })
             }
         }
+        Setting(
+            tx("Listeyi kendiliğinden yenile", "Refresh the playlist by itself"), tx("Liste, uygulama açıkken bu kadar eskiyince yeniden indirilir.", "The playlist is downloaded again when it gets this old while the app is open."),
+            content = chips(listOf(0 to tx("Kapalı", "Off"), 6 to tx("6 sa", "6 h"), 12 to tx("12 sa", "12 h"), 24 to tx("24 sa", "24 h")), s.autoRefreshHours) { it, v -> it.copy(autoRefreshHours = v) },
+        )
+        Setting(tx("Açılışta son kanalı aç", "Open the last channel on start")) {
+            Switch(checked = s.resumeLastChannel, onCheckedChange = { v -> state.updateSettings { it.copy(resumeLastChannel = v) } })
+        }
+        ConnectionTestSetting(state)
+        Setting(
+            tx("Başka oynatıcı", "Another player"),
+            tx("Oynatıcıdaki Seçenekler menüsünden yayını bu programda açar.", "The player's Options menu opens the stream in this program."),
+        ) {
+            Text(state.externalPlayer() ?: tx("Seçilmedi", "None chosen"), color = Muted)
+            OutlinedButton(onClick = { chooseFile(tx("Programı seçin", "Choose the program"))?.let { path -> state.updateSettings { it.copy(externalPlayer = path) } } }) { Text(tx("Seç…", "Choose…")) }
+            if (s.externalPlayer.isNotEmpty()) TextButton(onClick = { state.updateSettings { it.copy(externalPlayer = "") } }) { Text(tx("Varsayılana dön", "Back to the default")) }
+        }
         HiddenSetting(state)
         LockAndProfileSettings(state)
         Setting(
@@ -370,14 +398,18 @@ fun SettingsScreen(state: AppState) {
                 FilterChip(selected = s.idleHours == hours, onClick = { state.updateSettings { it.copy(idleHours = hours) } }, label = { Text(label) })
             }
         }
+        Setting(tx("İzleme geçmişi", "Watch history"), tx("Bu profilin son izlenenleri ve filmlerde kaldığı yerler.", "This profile's recently watched channels and film positions.")) {
+            var sure by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { if (sure) state.clearHistory(); sure = !sure }) { Text(if (sure) tx("Silmek için yeniden basın", "Press again to delete") else tx("Temizle", "Clear")) }
+        }
         Setting(tx("Önbellek", "Cache"), tx("Listeler, rehber ve resimler yeniden indirilir.", "Playlists, guide and pictures are downloaded again.")) {
             OutlinedButton(onClick = { state.clearCaches() }) { Text(tx("Temizle", "Clear")) }
         }
         Setting(tx("Klavye", "Keyboard")) {
             Text(
                 tx(
-                    "Oynatıcıda: Boşluk duraklat · F/F11 tam ekran · Esc çık · ↑↓ / PgUp PgDn kanal · ←→ 10 sn · Ctrl+↑↓, +/−, tekerlek ses · M sessiz · L kanal listesi · Geri tuşu önceki kanal · F5 listeyi yenile",
-                    "In the player: Space pause · F/F11 full screen · Esc leave · ↑↓ / PgUp PgDn channel · ←→ 10 s · Ctrl+↑↓, +/−, wheel volume · M mute · L channel list · Backspace previous channel · F5 reload the playlist",
+                    "Oynatıcıda: Boşluk duraklat · F/F11 tam ekran · Esc çık · ↑↓ / PgUp PgDn kanal · ←→ 10 sn · Ctrl+↑↓, +/−, tekerlek ses · M sessiz · L kanal listesi · Geri tuşu önceki kanal · rakamlar kanal numarası · N sonraki bölüm · F5 listeyi yenile",
+                    "In the player: Space pause · F/F11 full screen · Esc leave · ↑↓ / PgUp PgDn channel · ←→ 10 s · Ctrl+↑↓, +/−, wheel volume · M mute · L channel list · Backspace previous channel · digits channel number · N next episode · F5 reload the playlist",
                 ),
                 color = Muted,
             )
@@ -424,6 +456,78 @@ fun SettingsScreen(state: AppState) {
     }
 }
 
+/** What the provider says about the login: until when it runs and how many connections it allows. */
+@Composable
+private fun AccountDialog(state: AppState, p: SavedPlaylist, onDismiss: () -> Unit) {
+    var account by remember { mutableStateOf<io.github.ta3hrj.elm.core.XtreamAccount?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(p) {
+        try {
+            account = state.account(p)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = Redact.text(e.message ?: e.javaClass.simpleName)
+        }
+    }
+    fun date(seconds: Long) = java.text.SimpleDateFormat("dd.MM.yyyy").format(java.util.Date(seconds * 1000))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tx("Hesap: ", "Account: ") + p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column {
+                val a = account
+                if (a == null && problem == null) CircularProgressIndicator()
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (a != null) {
+                    a.status?.let { Text(tx("Durum: ", "Status: ") + it) }
+                    Text(tx("Bitiş: ", "Ends: ") + (a.expiresAt?.let(::date) ?: tx("belirtilmemiş", "not given")))
+                    a.maxConnections?.let { Text(tx("Bağlantı: ", "Connections: ") + "${a.activeConnections ?: 0} / $it") }
+                    a.createdAt?.let { Text(tx("Açılış: ", "Since: ") + date(it)) }
+                    a.message?.let { Text(it, color = Muted) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tx("Kapat", "Close")) } },
+    )
+}
+
+@Composable
+private fun ConnectionTestSetting(state: AppState) {
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<ConnectionTest.Result?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Setting(
+        tx("Bağlantı testi", "Connection test"),
+        tx("Sağlayıcının yanıt süresini ve ilk kanalın indirme hızını yaklaşık 10 saniyede ölçer. En çok 40 MB veri kullanır.", "Measures the provider's answer time and the first channel's download speed in about 10 seconds. Uses at most 40 MB."),
+    ) {
+        OutlinedButton(
+            onClick = {
+                running = true
+                scope.launch {
+                    try {
+                        result = state.testConnection()
+                    } finally {
+                        running = false
+                    }
+                }
+            },
+            enabled = !running && state.content != null,
+        ) { Text(if (running) tx("Ölçülüyor…", "Measuring…") else tx("Testi başlat", "Start the test")) }
+        result?.let { r ->
+            Column {
+                Text(
+                    listOfNotNull(
+                        r.answerMs?.let { tx("Yanıt: $it ms", "Answer: $it ms") } ?: tx("Sunucu yanıt vermedi", "The server did not answer"),
+                        r.mbps?.let { tx("Hız: ", "Speed: ") + "%.1f Mbit/s".format(it) },
+                    ).joinToString("  ·  "),
+                )
+                (r.mbps?.let { ConnectionTest.advice(it) } ?: r.problem)?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
 /** Backup to a file and restore from one; the files are the same as the TV app's. */
 @Composable
 private fun BackupSetting(state: AppState) {
@@ -451,8 +555,8 @@ private fun BackupSetting(state: AppState) {
         Text(tx("Yedekleme", "Backup"), style = MaterialTheme.typography.titleMedium)
         Text(
             tx(
-                "Listeler (girişleriyle), favoriler, kendi listeleriniz, sonra izlenecekler, gizlenenler, PIN ve ayarlar. TV ve telefon yedekleri de buraya yüklenir; geri yükleme yalnızca ekler, silmez.",
-                "Playlists (with their logins), favorites, your own lists, watch later, hidden items, the PIN and settings. Backups from the TV or phone load here too; restoring only adds, it never deletes.",
+                "Listeler (girişleriyle), profiller, favoriler, kendi listeleriniz, sonra izlenecekler, gizlenenler, PIN ve ayarlar. TV ve telefon yedekleri de buraya yüklenir; geri yükleme yalnızca ekler, silmez.",
+                "Playlists (with their logins), profiles, favorites, your own lists, watch later, hidden items, the PIN and settings. Backups from the TV or phone load here too; restoring only adds, it never deletes.",
             ),
             style = MaterialTheme.typography.bodySmall, color = Muted,
         )
@@ -509,6 +613,7 @@ private fun saveFile(title: String, name: String): java.io.File? {
 private fun HiddenSetting(state: AppState) {
     val channels = state.hiddenChannels()
     val groups = state.hiddenGroups()
+    val vod = state.hiddenVod()
     Column {
         Text(tx("Gizlenenler", "Hidden"), style = MaterialTheme.typography.titleMedium)
         Text(
@@ -516,12 +621,19 @@ private fun HiddenSetting(state: AppState) {
             style = MaterialTheme.typography.bodySmall, color = Muted,
         )
         Spacer(Modifier.height(6.dp))
-        if (channels.isEmpty() && groups.isEmpty()) Text(tx("Gizlenen yok.", "Nothing hidden."), color = Muted)
+        if (channels.isEmpty() && groups.isEmpty() && vod.isEmpty()) Text(tx("Gizlenen yok.", "Nothing hidden."), color = Muted)
         for (g in groups) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tx("Kategori: ", "Category: ") + g, modifier = Modifier.widthIn(max = 480.dp))
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = { state.showGroup(g) }) { Text(tx("Göster", "Show")) }
+            }
+        }
+        for (f in vod) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text((if (f.scope == "movie") tx("Film kategorisi: ", "Film category: ") else tx("Dizi kategorisi: ", "Series category: ")) + f.name, modifier = Modifier.widthIn(max = 480.dp))
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { state.setVodFlag(f.copy(hidden = false)) }) { Text(tx("Göster", "Show")) }
             }
         }
         for (c in channels) {

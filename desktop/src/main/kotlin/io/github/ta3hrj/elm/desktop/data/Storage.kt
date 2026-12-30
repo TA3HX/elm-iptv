@@ -98,6 +98,18 @@ data class DesktopSettings(
     val activeProfileId: Long = Profile.MAIN_ID,
     /** Asks which profile when the app starts (only when there is more than one). */
     val askProfileOnStart: Boolean = false,
+    /** Opens the last watched channel when the app starts. */
+    val resumeLastChannel: Boolean = false,
+    /** How old a playlist may get before it is downloaded again; 0 = only by hand. */
+    val autoRefreshHours: Int = 12,
+    /** Order of films and series in a category, a [io.github.ta3hrj.elm.core.VodOrder] name. */
+    val vodOrder: String = "PLAYLIST",
+    /** The look of subtitles, as on the TV: 0 small … 3 very large; 0 white, 1 yellow; 0 none, 1 see-through, 2 black. */
+    val subtitleSize: Int = 1,
+    val subtitleColor: Int = 0,
+    val subtitleBackground: Int = 0,
+    /** Another player on this computer that films and channels can be opened with; empty = the VLC found here. */
+    val externalPlayer: String = "",
 ) {
     companion object {
         const val SORT_LIST = "list"
@@ -113,6 +125,10 @@ data class OwnList(val name: String, val channels: List<String> = emptyList())
 /** A film or series to watch later: [kind] "movie" or "series", as in the TV's backup. */
 @Serializable
 data class WatchItem(val kind: String, val providerId: String)
+
+/** A hidden or locked category of films or series ([scope] "movie" or "series", as in backups). */
+@Serializable
+data class VodFlag(val scope: String, val name: String, val locked: Boolean = false, val hidden: Boolean = false)
 
 /** Everything the user chose, in one small file. Channel lists and the guide are caches beside it. */
 @Serializable
@@ -139,17 +155,31 @@ data class AppData(
     val guideLinks: Map<Long, Map<String, String>> = emptyMap(),
     val reminders: List<Reminder> = emptyList(),
     val recordings: List<Recording> = emptyList(),
+    /** "Record every episode": applied whenever the guide loads. */
+    val recordRules: List<RecordRule> = emptyList(),
+    /** Playlist id → hidden and locked categories of films and series. */
+    val vodFlags: Map<Long, List<VodFlag>> = emptyMap(),
+    /** Playlist id → films and series being watched, newest first. */
+    val watching: Map<Long, List<WatchItem>> = emptyMap(),
     /** Profiles besides the main one, and what belongs to each of them. */
     val profiles: List<Profile> = emptyList(),
     val profileData: Map<Long, Personal> = emptyMap(),
 ) {
     /** What belongs to the profile [id]; the main profile's things are the fields above. */
     fun personal(id: Long): Personal =
-        if (id == Profile.MAIN_ID) Personal(favorites, recent, lists, watchlist, resume) else profileData[id] ?: Personal()
+        if (id == Profile.MAIN_ID) Personal(favorites, recent, lists, watchlist, resume, watching) else profileData[id] ?: Personal()
 
     fun withPersonal(id: Long, p: Personal): AppData =
-        if (id == Profile.MAIN_ID) copy(favorites = p.favorites, recent = p.recent, lists = p.lists, watchlist = p.watchlist, resume = p.resume)
+        if (id == Profile.MAIN_ID) copy(favorites = p.favorites, recent = p.recent, lists = p.lists, watchlist = p.watchlist, resume = p.resume, watching = p.watching)
         else copy(profileData = profileData + (id to p))
+
+    fun vodFlagsOf(playlistId: Long): List<VodFlag> = vodFlags[playlistId].orEmpty()
+
+    /** Adds [f] to what is set for its category; a category with nothing set is forgotten. */
+    fun withVodFlag(playlistId: Long, f: VodFlag): AppData {
+        val others = vodFlagsOf(playlistId).filterNot { it.scope == f.scope && it.name == f.name }
+        return copy(vodFlags = vodFlags + (playlistId to if (f.locked || f.hidden) others + f else others))
+    }
 
     fun lockedGroupsOf(playlistId: Long): List<String> = lockedGroups[playlistId].orEmpty()
     fun listsOf(playlistId: Long): List<OwnList> = lists[playlistId].orEmpty()

@@ -1,5 +1,15 @@
 package io.github.ta3hrj.elm.desktop
 
+import io.github.ta3hrj.elm.core.ConnectionTest
+import io.github.ta3hrj.elm.core.Episode
+import io.github.ta3hrj.elm.core.OkHttpFetcher
+import io.github.ta3hrj.elm.core.StreamUrls
+import io.github.ta3hrj.elm.core.XtreamAccount
+import io.github.ta3hrj.elm.desktop.data.RecordRule
+import io.github.ta3hrj.elm.desktop.data.VodFlag
+import io.github.ta3hrj.elm.desktop.player.ExternalPlayer
+import io.github.ta3hrj.elm.desktop.player.SubtitleLook
+import io.github.ta3hrj.elm.desktop.player.Vlc
 import io.github.ta3hrj.elm.core.Resume
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +58,8 @@ sealed class ChannelGroup(val title: String) {
     class Favorites : ChannelGroup(tx("★ Favoriler", "★ Favorites"))
     class Recent : ChannelGroup(tx("Son izlenenler", "Recently watched"))
     class All : ChannelGroup(tx("Tüm kanallar", "All channels"))
+    /** Channels whose past programmes can be watched. */
+    class Archive : ChannelGroup(tx("Arşivi olanlar", "With an archive"))
     class Category(val name: String) : ChannelGroup(name)
     /** One of the user's own channel lists. */
     class Own(val name: String) : ChannelGroup("☰ $name")
@@ -56,6 +68,7 @@ sealed class ChannelGroup(val title: String) {
         is Favorites -> "#fav"
         is Recent -> "#recent"
         is All -> "#all"
+        is Archive -> "#archive"
         is Category -> name
         is Own -> "#list:$name"
     }
@@ -77,6 +90,11 @@ data class PlayRequest(
     /** Films, episodes and archive: what to look for on OpenSubtitles.com, and the provider's id of the film. */
     val subtitleQuery: SubtitleQuery? = null,
     val databaseId: suspend () -> Int? = { null },
+    /** Films and episodes: what "Continue" remembers. */
+    val watched: WatchItem? = null,
+    /** The episode after this one: its title, and what starts it. */
+    val nextTitle: String? = null,
+    val playNext: (() -> Unit)? = null,
 )
 
 /**
@@ -164,9 +182,36 @@ class AppState(
 
     init {
         applyLanguage(data.settings.language)
+        applySubtitleLook()
+    }
+
+    private fun applySubtitleLook() {
+        Vlc.subtitleLook = SubtitleLook.options(settings.subtitleSize, settings.subtitleColor, settings.subtitleBackground)
+    }
+
+    /** The last channel opens once, when the app has just started and its list is there. */
+    private var resumePending = false
+
+    private fun resumeLastChannel() {
+        if (!resumePending || choosingProfile || content == null) return
+        resumePending = false
+        if (!settings.resumeLastChannel || playing != null || multiview != null) return
+        channels(ChannelGroup.Recent()).firstOrNull()?.let { playChannel(it, channels(ChannelGroup.All())) }
+    }
+
+    /** Downloads the playlist again when it is older than the user allows; a failed try waits an hour. */
+    private var autoRefreshedAt = 0L
+
+    private fun refreshIfOld(now: Long) {
+        val hours = settings.autoRefreshHours
+        val c = content ?: return
+        if (hours <= 0 || busy != null || playing != null || now - c.loadedAt < hours * HOUR_MS || now - autoRefreshedAt < HOUR_MS) return
+        autoRefreshedAt = now
+        playlist?.let { load(it, refresh = true) }
     }
 
     fun start() {
+        resumePending = true
         playlist?.let { load(it, refresh = false) }
         val now = System.currentTimeMillis()
         update { d ->
@@ -178,6 +223,7 @@ class AppState(
         scope.launch {
             while (true) {
                 tickSchedule(System.currentTimeMillis())
+                refreshIfOld(System.currentTimeMillis())
                 delay(5_000)
             }
         }
@@ -220,6 +266,7 @@ class AppState(
                 hiddenChannels = d.hiddenChannels - p.id, hiddenGroups = d.hiddenGroups - p.id, lockedGroups = d.lockedGroups - p.id,
                 lists = d.lists - p.id, watchlist = d.watchlist - p.id, guideLinks = d.guideLinks - p.id,
                 profileData = d.profileData.mapValues { it.value.withoutPlaylist(p.id) },
+                vodFlags = d.vodFlags - p.id, watching = d.watching - p.id, recordRules = d.recordRules.filter { it.playlistId != p.id },
             )
         }
         content = null
@@ -248,6 +295,7 @@ class AppState(
                 busy = tx("Liste yükleniyor…", "Loading the playlist…")
                 val c = catalog.content(p, refresh)
                 content = c
+                resumeLastChannel()
                 busy = tx("Rehber yükleniyor…", "Loading the guide…")
                 baseGuide = runCatching { catalog.guide(p, c, refresh) }.getOrElse {
                     message = tx("Rehber indirilemedi: ", "Guide download failed: ") + it.message
@@ -312,7 +360,8 @@ class AppState(
     fun groups(): List<ChannelGroup> {
         val names = sortGroups(shownChannels().map { it.group }.distinct(), settings.groupSort)
         val own = ownLists().map { ChannelGroup.Own(it.name) }
-        return listOf(ChannelGroup.Favorites()) + own + listOf(ChannelGroup.Recent(), ChannelGroup.All()) + names.map { ChannelGroup.Category(it) }
+        val archive = if (shownChannels().any(::hasArchive)) listOf(ChannelGroup.Archive()) else emptyList()
+        return listOf(ChannelGroup.Favorites()) + own + listOf(ChannelGroup.Recent(), ChannelGroup.All()) + archive + names.map { ChannelGroup.Category(it) }
     }
 
     /** Categories and "All channels" in the chosen order; favorites and recent keep their own. */
@@ -359,7 +408,7 @@ class AppState(
 
     // ---- Watch later ----
 
-    private fun VodItem.watchItem() = WatchItem(if (kind == VodKind.MOVIE) "movie" else "series", providerId)
+    private fun VodItem.watchItem() = WatchItem(kind.scope, providerId)
 
     fun isWatchLater(item: VodItem) = item.watchItem() in me.watchlistOf(playlist?.id ?: 0)
 
@@ -412,12 +461,13 @@ class AppState(
 
     fun switchProfile(target: Profile) {
         choosingProfile = false
-        if (target.id == profile.id) return
+        if (target.id == profile.id) return resumeLastChannel()
         update { d -> d.copy(settings = d.settings.copy(activeProfileId = target.id)) }
         // A kids profile starts locked again.
         if (target.kids) lockNow()
         if (screen == Screen.Settings || screen == Screen.Playlists) screen = Screen.Live
         message = tx("Profil: ", "Profile: ") + target.displayName
+        resumeLastChannel()
     }
 
     fun saveProfile(p: Profile) {
@@ -557,12 +607,53 @@ class AppState(
             message = tx("Bu kanalda o saatte zaten bir kayıt var.", "There is already a recording of this channel at that time.")
             return
         }
-        val id = (data.recordings.maxOfOrNull { it.id } ?: 0L) + 1
-        val r = Recording(id, p.id, channel.streamUrl, channel.name, title, start, end, userAgent = catalog.userAgent(p, channel))
-        update { d -> d.copy(recordings = d.recordings + r) }
+        addRecording(p, channel, title, start, end)
         message = if (start <= System.currentTimeMillis() + SchedulePlan.START_MARGIN_MS) tx("Kayıt başladı: ", "Recording started: ") + title
         else tx("Kayıt planlandı (uygulama o sırada açık olmalı): ", "Recording planned (the app must be open then): ") + title
         tickSchedule(System.currentTimeMillis())
+    }
+
+    // ---- Recording every episode ----
+
+    private fun ruleOf(channel: Channel, title: String): RecordRule? =
+        data.recordRules.firstOrNull { it.playlistId == playlist?.id && it.covers(channel.streamUrl, title) }
+
+    fun recordsSeries(channel: Channel, p: EpgProgramme): Boolean = ruleOf(channel, p.title) != null
+
+    /** Records every coming episode of [p]'s series on [channel], or stops doing so (planned ones stay). */
+    fun toggleSeriesRecording(channel: Channel, p: EpgProgramme) {
+        val id = playlist?.id ?: return
+        val rule = ruleOf(channel, p.title)
+        if (rule != null) return removeRule(rule)
+        update { it.copy(recordRules = it.recordRules + RecordRule(id, channel.streamUrl, channel.name, p.title.trim())) }
+        val planned = applyRules()
+        message = tx("Bütün bölümler kaydedilecek; şimdi $planned kayıt planlandı.", "Every episode will be recorded; $planned planned now.")
+    }
+
+    fun removeRule(rule: RecordRule) {
+        update { it.copy(recordRules = it.recordRules - rule) }
+        message = tx("Dizi kaydı kaldırıldı; planlanmış kayıtlar durur.", "Series recording removed; recordings already planned stay.")
+    }
+
+    /** Plans the episodes the guide knows about; returns how many were added. */
+    private fun applyRules(): Int {
+        val p = playlist ?: return 0
+        val now = System.currentTimeMillis()
+        var planned = 0
+        for (rule in data.recordRules.filter { it.playlistId == p.id }) {
+            val channel = content?.live?.firstOrNull { it.streamUrl == rule.streamUrl } ?: continue
+            for (e in SchedulePlan.newEpisodes(rule, guide.programmes(rule.streamUrl), data.recordings, now)) {
+                addRecording(p, channel, e.title, e.start, SchedulePlan.cappedStop(e.start, e.stop))
+                planned++
+            }
+        }
+        return planned
+    }
+
+    private fun addRecording(p: SavedPlaylist, channel: Channel, title: String, start: Long, stop: Long) {
+        val id = (data.recordings.maxOfOrNull { it.id } ?: 0L) + 1
+        val r = Recording(id, p.id, channel.streamUrl, channel.name, title, start, stop, userAgent = catalog.userAgent(p, channel))
+        update { d -> d.copy(recordings = d.recordings + r) }
     }
 
     private fun editRecording(id: Long, transform: (Recording) -> Recording) =
@@ -680,6 +771,7 @@ class AppState(
             is ChannelGroup.Favorites -> byUrl(visible, me.favoritesOf(p))
             is ChannelGroup.Recent -> byUrl(visible, me.recentOf(p))
             is ChannelGroup.All -> sorted(visible)
+            is ChannelGroup.Archive -> sorted(visible.filter(::hasArchive))
             is ChannelGroup.Category -> if (!unlocked && isGroupLocked(group.name)) emptyList() else sorted(shownChannels().filter { it.group == group.name })
             is ChannelGroup.Own -> byUrl(visible, ownLists().firstOrNull { it.name == group.name }?.channels.orEmpty())
         }
@@ -690,6 +782,8 @@ class AppState(
         val byUrl = channels.associateBy { it.streamUrl }
         return urls.mapNotNull { byUrl[it] }
     }
+
+    private fun hasArchive(c: Channel) = Catchup.availableDays(c.catchupDays, c.catchupType) > 0
 
     fun isFavorite(channel: Channel) = channel.streamUrl in me.favoritesOf(playlist?.id ?: 0)
 
@@ -727,6 +821,20 @@ class AppState(
         return Catchup.archiveUrl(channel.streamUrl, channel.catchupType, channel.catchupSource, programme.start, programme.stop, now, content?.account?.serverTimezone)
     }
 
+    /** What is on [channel] now, when its archive already has the beginning. */
+    fun fromStart(channel: Channel): EpgProgramme? {
+        val now = System.currentTimeMillis()
+        return guide.now(channel.streamUrl, now)?.takeIf { archiveUrl(channel, it, now) != null }
+    }
+
+    /** The archive of [channel] from the moment it was paused, for going on after a longer pause. */
+    fun archiveFrom(channel: Channel, pausedAt: Long, now: Long = System.currentTimeMillis()): EpgProgramme? {
+        if (now - pausedAt < ARCHIVE_AFTER_MS) return null
+        val on = guide.now(channel.streamUrl, pausedAt)
+        return EpgProgramme(on?.channelKey.orEmpty(), pausedAt, maxOf(on?.stop ?: 0, now + HOUR_MS), on?.title ?: channel.name, null)
+            .takeIf { archiveUrl(channel, it, now) != null }
+    }
+
     fun playArchive(channel: Channel, programme: EpgProgramme) {
         val p = playlist ?: return
         val url = archiveUrl(channel, programme) ?: return
@@ -735,18 +843,22 @@ class AppState(
 
     // ---- Films and series ----
 
-    fun playMovie(item: VodItem) {
+    fun playMovie(item: VodItem, fromStart: Boolean = false) {
         val p = playlist ?: return
         val url = catalog.movieUrl(p, item)
-        playing = PlayRequest(title = item.name, url = url, userAgent = catalog.userAgent(p), live = false, resumeKey = url, startMs = resumeOf(url) ?: 0,
+        playing = PlayRequest(title = item.name, url = url, userAgent = catalog.userAgent(p), live = false, resumeKey = url,
+            startMs = if (fromStart) 0 else resumeOf(url) ?: 0,
             subtitleQuery = SubtitleQuery.of(item.name, item.year?.take(4)?.toIntOrNull()?.let { "Film · $it" }.orEmpty()),
             databaseId = { movieInfo(item)?.tmdbId },
+            watched = item.watchItem(),
         )
     }
 
-    fun playEpisode(series: VodItem, episode: io.github.ta3hrj.elm.core.Episode) {
+    /** [following]: the episodes after this one, in order. */
+    fun playEpisode(series: VodItem, episode: Episode, following: List<Episode> = emptyList(), fromStart: Boolean = false) {
         val p = playlist ?: return
         val url = catalog.episodeUrl(p, episode)
+        val next = following.firstOrNull()
         playing = PlayRequest(
             title = episode.title,
             subtitle = series.name + tx(" · Sezon ${episode.season}, Bölüm ${episode.number}", " · Season ${episode.season}, Episode ${episode.number}"),
@@ -754,20 +866,50 @@ class AppState(
             userAgent = catalog.userAgent(p),
             live = false,
             resumeKey = url,
-            startMs = resumeOf(url) ?: 0,
+            startMs = if (fromStart) 0 else resumeOf(url) ?: 0,
             subtitleQuery = SubtitleQuery.parse(series.name).copy(year = null, season = episode.season, episode = episode.number),
             databaseId = { runCatching { seriesInfo(series).tmdbId }.getOrNull() },
+            watched = series.watchItem(),
+            nextTitle = next?.let { tx("Sezon ${it.season}, Bölüm ${it.number}: ", "Season ${it.season}, Episode ${it.number}: ") + it.title },
+            playNext = next?.let { { playEpisode(series, it, following.drop(1), fromStart = true) } },
         )
     }
 
-    /** Remembers where a film stopped; near the end it counts as watched and starts from the beginning next time. */
-    fun saveResume(key: String, positionMs: Long, lengthMs: Long) {
-        val what = Resume.of(positionMs, lengthMs)
+    /**
+     * Remembers where the film or episode of [request] stopped; near the end it counts as watched and starts from the
+     * beginning next time. A series stays under "Continue" while it has another episode.
+     */
+    fun saveResume(request: PlayRequest, positionMs: Long, lengthMs: Long, ended: Boolean = false) {
+        val key = request.resumeKey ?: return
+        val what = Resume.of(positionMs, lengthMs, ended)
         if (what == Resume.IGNORE) return
+        val p = playlist?.id
         updateMe { m ->
-            val resume = if (what == Resume.FORGET) m.resume - key else m.resume + (key to positionMs)
-            m.copy(resume = if (resume.size > RESUME_MAX) resume.entries.toList().takeLast(RESUME_MAX).associate { it.toPair() } else resume)
+            val resume = if (what == Resume.FORGET) m.resume - key else m.resume - key + (key to positionMs)
+            val item = request.watched
+            val watching = if (p == null || item == null) m.watching else {
+                val others = m.watching[p].orEmpty() - item
+                m.watching + (p to if (what == Resume.FORGET && request.playNext == null) others else (listOf(item) + others).take(RECENT_MAX))
+            }
+            m.copy(resume = if (resume.size > RESUME_MAX) resume.entries.toList().takeLast(RESUME_MAX).associate { it.toPair() } else resume, watching = watching)
         }
+    }
+
+    /** Films or series of [items] that were begun, the last one first. */
+    fun continueWatching(items: List<VodItem>): List<VodItem> {
+        val byItem = items.associateBy { it.watchItem() }
+        return me.watching[playlist?.id ?: 0].orEmpty().mapNotNull { byItem[it] }
+    }
+
+    fun stopWatching(item: VodItem) {
+        val p = playlist?.id ?: return
+        updateMe { m -> m.copy(watching = m.watching + (p to m.watching[p].orEmpty() - item.watchItem())) }
+    }
+
+    /** This profile's recently watched channels and film positions, in every playlist. */
+    fun clearHistory() {
+        updateMe { it.copy(recent = emptyMap(), watching = emptyMap(), resume = emptyMap()) }
+        message = tx("İzleme geçmişi silindi.", "The watch history was deleted.")
     }
 
     /** Where this profile stopped the film or episode at [url], if it did. */
@@ -779,18 +921,60 @@ class AppState(
 
     suspend fun movieInfo(item: VodItem) = withContext(Dispatchers.IO) { playlist?.let { catalog.movieInfo(it, item) } }
 
+    /** Categories of films or series this profile sees; locked ones too, except in a kids profile. */
     fun vodCategories(items: List<VodItem>): List<String> {
-        val names = items.map { it.category }.distinct()
-        val shown = if (settings.hideAdult || profile.kids) names.filter { !AdultContent.isAdultCategory(it) } else names
+        val scope = items.firstOrNull()?.kind?.scope ?: return emptyList()
+        val flags = data.vodFlagsOf(playlist?.id ?: 0).filter { it.scope == scope }
+        val hidden = flags.filter { it.hidden }.map { it.name }.toSet()
+        val shown = items.map { it.category }.distinct().filter { it !in hidden && !((settings.hideAdult || profile.kids) && AdultContent.isAdultCategory(it)) }
         if (!profile.kids) return shown
-        val allowed = (if (items.firstOrNull()?.kind == VodKind.SERIES) profile.allowedSeries else profile.allowedMovies)?.toSet()
-        return if (allowed == null) shown else shown.filter { it in allowed }
+        val allowed = (if (scope == VodKind.SERIES.scope) profile.allowedSeries else profile.allowedMovies)?.toSet()
+        return shown.filter { (allowed == null || it in allowed) && flags.none { f -> f.locked && f.name == it } }
     }
 
-    /** Films or series this profile may see (for search). */
+    /** Films or series that can be watched now: without locked categories until the PIN is entered. */
     fun allowedVod(items: List<VodItem>): List<VodItem> {
-        val categories = vodCategories(items).toSet()
+        val kind = items.firstOrNull()?.kind ?: return items
+        val categories = vodCategories(items).filter { unlocked || !isVodLocked(kind, it) }.toSet()
         return items.filter { it.category in categories }
+    }
+
+    fun vodFlag(kind: VodKind, name: String): VodFlag =
+        data.vodFlagsOf(playlist?.id ?: 0).firstOrNull { it.scope == kind.scope && it.name == name } ?: VodFlag(kind.scope, name)
+
+    fun isVodLocked(kind: VodKind, name: String): Boolean =
+        Pin.isSet(settings) && (vodFlag(kind, name).locked || (settings.adultLock && AdultContent.isAdultCategory(name)))
+
+    fun setVodFlag(flag: VodFlag) {
+        val p = playlist?.id ?: return
+        update { it.withVodFlag(p, flag) }
+    }
+
+    fun hiddenVod(): List<VodFlag> = data.vodFlagsOf(playlist?.id ?: 0).filter { it.hidden }
+
+    // ---- The provider ----
+
+    suspend fun account(p: SavedPlaylist): XtreamAccount = withContext(Dispatchers.IO) { catalog.account(p) }
+
+    /** How fast the active playlist's server answers and its first channel downloads. */
+    suspend fun testConnection(): ConnectionTest.Result {
+        val p = playlist ?: error("no playlist")
+        val channel = visibleChannels().firstOrNull { StreamUrls.isHttp(it.streamUrl) }
+        val server = (if (p.isXtream) p.server else p.url).takeIf { StreamUrls.isHttp(it) } ?: channel?.streamUrl.orEmpty()
+        return ConnectionTest(OkHttpFetcher(catalog.http), catalog.userAgent(p, channel)).run(server, channel?.streamUrl)
+    }
+
+    /** The other player films and channels can be opened with: the user's choice, else this computer's VLC. */
+    fun externalPlayer(): String? = settings.externalPlayer.ifBlank { null } ?: ExternalPlayer.vlc(WINDOWS)
+
+    /** Opens a stream in the other player; false (and a message) when that did not work. */
+    fun openExternally(url: String, userAgent: String): Boolean {
+        val command = externalPlayer()?.let { ExternalPlayer.command(it, url, userAgent, WINDOWS) }
+        val done = command != null && runCatching {
+            ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        }.isSuccess
+        if (!done) message = tx("Diğer oynatıcı açılamadı. Ayarlar'dan programı seçin.", "The other player could not be opened. Choose the program in Settings.")
+        return done
     }
 
     // ---- New versions ----
@@ -850,6 +1034,7 @@ class AppState(
         val before = playlist?.id
         update { restored.data }
         applyLanguage(settings.language)
+        applySubtitleLook()
         val p = playlist
         if (p != null && (p.id != before || content == null)) load(p, refresh = false) else if (p != null) reloadGuide()
         return tx("Geri yüklendi: ${restored.added} yeni liste.", "Restored: ${restored.added} new playlists.")
@@ -859,6 +1044,7 @@ class AppState(
     fun reloadGuide() {
         val p = playlist ?: return
         guide = baseGuide.withLinks(data.guideLinksOf(p.id)).shifted(p.guideShiftMinutes * 60_000L)
+        applyRules()
     }
 
     fun openErrorLog() {
@@ -881,6 +1067,7 @@ class AppState(
         val before = settings
         update { it.copy(settings = transform(it.settings)) }
         if (before.language != settings.language) applyLanguage(settings.language)
+        applySubtitleLook()
     }
 
     fun clearCaches() {
@@ -905,6 +1092,14 @@ class AppState(
 
     companion object {
         const val RECENT_MAX = 30
+        const val HOUR_MS = 3_600_000L
+
+        /** A shorter pause goes on at the live moment. */
+        const val ARCHIVE_AFTER_MS = 20_000L
+        val WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
+        /** The name of films and series in backups. */
+        val VodKind.scope: String get() = if (this == VodKind.MOVIE) "movie" else "series"
 
         /** Names in alphabetical order, Turkish letters in their place. */
         val NAME_ORDER: Comparator<String> = java.text.Collator.getInstance(java.util.Locale.forLanguageTag("tr")).let { c ->

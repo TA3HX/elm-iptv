@@ -1,5 +1,7 @@
 package io.github.ta3hrj.elm.desktop.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import io.github.ta3hrj.elm.core.VodKind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -264,7 +266,10 @@ private fun NewPinDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
 @Composable
 private fun ProfileEditor(state: AppState, initial: Profile, onDone: () -> Unit) {
     var p by remember { mutableStateOf(initial) }
-    val categories = remember(state.content) { state.content?.live.orEmpty().map { it.group }.distinct().sorted() }
+    LaunchedEffect(state.content) {
+        state.loadVod(VodKind.MOVIE)
+        state.loadVod(VodKind.SERIES)
+    }
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text(if (initial.id == 0L) tx("Yeni profil", "New profile") else tx("Profili düzenle", "Edit profile")) },
@@ -285,15 +290,31 @@ private fun ProfileEditor(state: AppState, initial: Profile, onDone: () -> Unit)
                     Text(tx("Çocuk profili", "Kids profile"))
                 }
                 if (p.kids) {
+                    var part by remember { mutableStateOf(0) }
+                    val parts = listOf(tx("Kanallar", "Channels"), tx("Filmler", "Films"), tx("Diziler", "Series"))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = p.allowedLive == null, onClick = { p = p.copy(allowedLive = null) }, label = { Text(tx("Tüm kategoriler", "All categories")) })
-                        FilterChip(selected = p.allowedLive != null, onClick = { p = p.copy(allowedLive = p.allowedLive ?: emptyList()) }, label = { Text(tx("Yalnızca seçilenler", "Only the chosen ones")) })
+                        parts.forEachIndexed { i, label -> FilterChip(selected = part == i, onClick = { part = i }, label = { Text(label) }) }
                     }
-                    p.allowedLive?.let { allowed ->
-                        if (categories.isEmpty()) Text(tx("Önce bir listenin yüklenmesi gerekir.", "A playlist has to load first."), color = Muted)
+                    val categories = remember(state.content, state.movies, state.series, part) {
+                        when (part) {
+                            0 -> state.content?.live.orEmpty().map { it.group }
+                            1 -> state.movies.orEmpty().map { it.category }
+                            else -> state.series.orEmpty().map { it.category }
+                        }.distinct().sorted()
+                    }
+                    val allowed = when (part) { 0 -> p.allowedLive; 1 -> p.allowedMovies; else -> p.allowedSeries }
+                    fun allow(list: List<String>?) {
+                        p = when (part) { 0 -> p.copy(allowedLive = list); 1 -> p.copy(allowedMovies = list); else -> p.copy(allowedSeries = list) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = allowed == null, onClick = { allow(null) }, label = { Text(tx("Tüm kategoriler", "All categories")) })
+                        FilterChip(selected = allowed != null, onClick = { allow(allowed ?: emptyList()) }, label = { Text(tx("Yalnızca seçilenler", "Only the chosen ones")) })
+                    }
+                    if (allowed != null) {
+                        if (categories.isEmpty()) Text(tx("Kategori yok ya da daha yüklenmedi.", "No categories, or not loaded yet."), color = Muted)
                         LazyColumn(Modifier.height(240.dp)) {
                             items(categories) { c ->
-                                Row(Modifier.fillMaxWidth().clickable { p = p.copy(allowedLive = if (c in allowed) allowed - c else allowed + c) }, verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxWidth().clickable { allow(if (c in allowed) allowed - c else allowed + c) }, verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(checked = c in allowed, onCheckedChange = null)
                                     Text(c, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }

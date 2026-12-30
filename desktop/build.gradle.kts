@@ -48,6 +48,8 @@ dependencies {
 tasks.test {
     // Same as the Android tests: the app's texts and dates are checked in a fixed language.
     jvmArgs("-Duser.language=en", "-Duser.country=US")
+    // ./gradlew :desktop:test -Dshots=DIR draws the screens to pictures there.
+    System.getProperty("shots")?.let { systemProperty("shots", it) }
 }
 
 // Where the app looks for new versions (latest.json on our server), the same address as the Android build.

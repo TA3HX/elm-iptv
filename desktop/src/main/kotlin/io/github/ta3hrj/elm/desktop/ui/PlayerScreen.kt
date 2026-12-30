@@ -1,5 +1,8 @@
 package io.github.ta3hrj.elm.desktop.ui
 
+import io.github.ta3hrj.elm.core.Channel
+import io.github.ta3hrj.elm.desktop.ChannelGroup
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -106,6 +109,11 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
     fun touched() {
         lastInputAt = System.currentTimeMillis()
     }
+    // A live channel that was paused, and the channel number being typed.
+    var pausedAt by remember(request) { mutableLongStateOf(0L) }
+    var typed by remember(request) { mutableStateOf("") }
+    // Seconds until the next episode starts by itself (0 = nothing is waiting).
+    var nextIn by remember(request) { mutableIntStateOf(0) }
 
     lateinit var player: VideoPlayer
     fun start() {
@@ -127,7 +135,30 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
         if (list.size < 2) return
         previous = index
         index = (to + list.size) % list.size
-        list.getOrNull(index)?.let { state.noteRecent(it) }
+        list.getOrNull(index)?.let { c ->
+            state.noteRecent(c)
+            if (window.placement == WindowPlacement.Fullscreen) {
+                val on = state.guide.now(c.streamUrl, System.currentTimeMillis())
+                player.show(listOfNotNull(c.number, c.name).joinToString("  ") + (on?.let { "\n${hhmm(it.start)}  ${it.title}" } ?: ""))
+            }
+        }
+    }
+
+    /** Plays or pauses; a live channel paused for longer goes on from its archive, when it has one. */
+    fun togglePause() {
+        val current = if (request.live) request.channels.getOrNull(index) else null
+        if (current != null && player.status.playing) pausedAt = System.currentTimeMillis()
+        else if (current != null && pausedAt > 0) {
+            val from = state.archiveFrom(current, pausedAt)
+            pausedAt = 0
+            if (from != null) return state.playArchive(current, from)
+        }
+        player.togglePause()
+    }
+
+    fun onDigit(digit: Int) {
+        touched()
+        if (request.live && typed.length < 5) typed += digit
     }
 
     fun resumeAfterIdle() {
@@ -139,7 +170,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
     fun act(action: PlayerAction) {
         touched()
         when (action) {
-            PlayerAction.TOGGLE_PAUSE -> if (idleStopped) resumeAfterIdle() else player.togglePause()
+            PlayerAction.TOGGLE_PAUSE -> if (idleStopped) resumeAfterIdle() else togglePause()
             PlayerAction.TOGGLE_FULLSCREEN -> window.placement = if (window.placement == WindowPlacement.Fullscreen) placementBefore.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating else WindowPlacement.Fullscreen
             PlayerAction.EXIT -> if (window.placement == WindowPlacement.Fullscreen) window.placement = placementBefore.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating else close()
             PlayerAction.NEXT_CHANNEL -> if (request.live) zap(index + 1)
@@ -151,6 +182,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
             PlayerAction.VOLUME_DOWN -> setVolume(state, player, player.status.volume - 5)
             PlayerAction.MUTE -> player.toggleMute()
             PlayerAction.CHANNEL_LIST -> if (request.live) panelOpen = !panelOpen
+            PlayerAction.NEXT_EPISODE -> request.playNext?.invoke()
         }
     }
 
@@ -169,8 +201,8 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
                         start()
                     }
                 } else {
-                    request.resumeKey?.let { state.saveResume(it, player.status.lengthMs, player.status.lengthMs) }
-                    close()
+                    state.saveResume(request, player.status.lengthMs, player.status.lengthMs, ended = true)
+                    if (request.playNext != null) nextIn = NEXT_AFTER_S else close()
                 }
             },
             onFailed = {
@@ -181,6 +213,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
                 }
             },
             onInput = { touched() },
+            onDigit = { onDigit(it) },
         ).also {
             it.audioDelayMs = state.settings.audioDelayMs
             it.pictureMode = PictureMode.of(state.settings.pictureMode)
@@ -193,6 +226,40 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
     var searchingSubtitles by remember(request) { mutableStateOf(false) }
     if (searchingSubtitles && filmSubtitles != null && request.subtitleQuery != null) {
         SubtitleSearchWindow(state.subtitles, filmSubtitles, player, request.subtitleQuery, request.databaseId) { searchingSubtitles = false }
+    }
+    LaunchedEffect(typed) {
+        if (typed.isEmpty()) return@LaunchedEffect
+        note = typed + "_"
+        player.show(typed + "_")
+        delay(1_500)
+        val number = typed.toInt()
+        val here = request.channels.indexOfFirst { it.number == number }
+        val anywhere = if (here >= 0) null else state.visibleChannels().firstOrNull { it.number == number }
+        when {
+            // 0 goes back to the previous channel, as on a remote.
+            number == 0 -> { note = null; act(PlayerAction.LAST_CHANNEL) }
+            here >= 0 -> { note = null; zap(here) }
+            anywhere != null -> state.playChannel(anywhere, state.channels(ChannelGroup.All()))
+            else -> {
+                val text = tx("$number numaralı kanal yok", "No channel $number")
+                note = text
+                player.show(text)
+                delay(3_000)
+                if (note == text) note = null
+            }
+        }
+        typed = ""
+    }
+    if (nextIn > 0) {
+        LaunchedEffect(request) {
+            while (nextIn > 1) {
+                delay(1_000)
+                nextIn--
+            }
+            delay(1_000)
+            request.playNext?.invoke()
+        }
+        NextEpisodeDialog(request.nextTitle.orEmpty(), nextIn, onPlay = { request.playNext?.invoke() }, onCancel = { nextIn = 0; close() })
     }
     LaunchedEffect(sleepAt) {
         if (sleepAt == 0L) return@LaunchedEffect
@@ -241,7 +308,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
     DisposableEffect(request) {
         onDispose {
             retryJob?.cancel()
-            request.resumeKey?.let { key -> runCatching { state.saveResume(key, player.timeMs(), player.status.lengthMs) } }
+            if (request.resumeKey != null) runCatching { state.saveResume(request, player.timeMs(), player.status.lengthMs) }
             filmSubtitles?.close()
             player.release()
         }
@@ -265,6 +332,7 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val awt = event.nativeKeyEvent as? java.awt.event.KeyEvent ?: return@onKeyEvent false
+                PlayerKeys.digit(awt.keyCode)?.let { onDigit(it); return@onKeyEvent true }
                 PlayerKeys.action(awt.keyCode, awt.modifiersEx)?.let { act(it); true } ?: false
             },
     ) {
@@ -307,6 +375,13 @@ fun PlayerScreen(state: AppState, request: PlayRequest, window: WindowState) {
                 filmSubtitles = filmSubtitles,
                 onSearchSubtitles = { searchingSubtitles = true },
                 onPanel = { panelOpen = !panelOpen },
+                channel = channel,
+                onExternal = {
+                    val p = state.playlist
+                    val url = channel?.streamUrl ?: request.url
+                    val agent = if (channel != null && p != null) state.catalog.userAgent(p, channel) else request.userAgent
+                    if (state.openExternally(url, agent)) close()
+                },
                 sleepAt = sleepAt,
                 onSleep = { minutes ->
                     sleepAt = if (minutes == 0) 0L else System.currentTimeMillis() + minutes * 60_000L
@@ -349,6 +424,35 @@ private fun StillThereDialog(askedAt: Long, watch: IdleWatch, onAnswer: () -> Un
     }
 }
 
+/** "The next episode starts in 10 seconds", in a window of its own above the video. */
+@Composable
+private fun NextEpisodeDialog(title: String, seconds: Int, onPlay: () -> Unit, onCancel: () -> Unit) {
+    DialogWindow(
+        onCloseRequest = onCancel,
+        state = rememberDialogState(size = androidx.compose.ui.unit.DpSize(480.dp, 220.dp)),
+        title = "ELM IPTV",
+        alwaysOnTop = true,
+    ) {
+        ElmTheme {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Background) {
+                Column(Modifier.fillMaxSize().padding(24.dp)) {
+                    Text(tx("Sonraki bölüm $seconds sn sonra", "The next episode starts in $seconds s"), style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.padding(6.dp))
+                    Text(title, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.weight(1f))
+                    Row {
+                        Button(onClick = onPlay) { Text(tx("Şimdi oynat", "Play now")) }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = onCancel) { Text(tx("Vazgeç", "Cancel")) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val NEXT_AFTER_S = 10
+
 private fun setVolume(state: AppState, player: VideoPlayer, volume: Int) {
     val v = volume.coerceIn(0, 150)
     player.setVolume(v)
@@ -365,6 +469,8 @@ private fun Controls(
     filmSubtitles: FilmSubtitles?,
     onSearchSubtitles: () -> Unit,
     onPanel: () -> Unit,
+    channel: Channel?,
+    onExternal: () -> Unit,
     sleepAt: Long,
     onSleep: (Int) -> Unit,
 ) {
@@ -386,6 +492,7 @@ private fun Controls(
                 Icon(if (status.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, tx("Duraklat / oynat", "Pause / play"))
             }
             if (request.live) IconButton(onClick = { act(PlayerAction.NEXT_CHANNEL) }) { Icon(Icons.Filled.SkipNext, tx("Sonraki kanal", "Next channel")) }
+            if (request.playNext != null) IconButton(onClick = { act(PlayerAction.NEXT_EPISODE) }) { Icon(Icons.Filled.SkipNext, tx("Sonraki bölüm (N)", "Next episode (N)")) }
             if (status.buffering in 0.1f..99.9f) Text(tx("Yükleniyor %${status.buffering.toInt()}", "Loading ${status.buffering.toInt()}%"), color = Muted, style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.weight(1f))
             TrackMenu(Icons.Filled.Audiotrack, tx("Ses", "Audio"), { player.audioTracks() }, { player.audioTrack() }, player::setAudioTrack)
@@ -399,7 +506,7 @@ private fun Controls(
                 onValueChange = { setVolume(state, player, (it * 150).toInt()) },
                 modifier = Modifier.width(120.dp),
             )
-            OptionsMenu(state, request, player, sleepAt, onSleep)
+            OptionsMenu(state, request, player, channel, onExternal, sleepAt, onSleep)
             if (request.live) IconButton(onClick = onPanel) { Icon(Icons.AutoMirrored.Filled.List, tx("Kanal listesi (L)", "Channel list (L)")) }
             IconButton(onClick = { act(PlayerAction.TOGGLE_FULLSCREEN) }) { Icon(Icons.Filled.Fullscreen, tx("Tam ekran (F)", "Full screen (F)")) }
         }
@@ -408,12 +515,20 @@ private fun Controls(
 
 /** Picture, speed (films), sound delay and the sleep timer, as in the TV's Menu. */
 @Composable
-private fun OptionsMenu(state: AppState, request: PlayRequest, player: VideoPlayer, sleepAt: Long, onSleep: (Int) -> Unit) {
+private fun OptionsMenu(state: AppState, request: PlayRequest, player: VideoPlayer, channel: Channel?, onExternal: () -> Unit, sleepAt: Long, onSleep: (Int) -> Unit) {
     var delayMs by remember { mutableIntStateOf(player.audioDelayMs) }
     var mode by remember { mutableStateOf(player.pictureMode) }
     var speed by remember(request) { mutableStateOf(player.rate) }
     fun check(on: Boolean) = if (on) "✓ " else "   "
     PlayerMenuButton(Icons.Filled.Tune, tx("Seçenekler", "Options")) { close ->
+        channel?.let { c ->
+            state.fromStart(c)?.let { on ->
+                DropdownMenuItem(text = { Text(tx("Baştan başlat: ", "Start over: ") + on.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = { close(); state.playArchive(c, on) })
+            }
+        }
+        if (state.externalPlayer() != null) {
+            DropdownMenuItem(text = { Text(tx("Başka oynatıcıda aç", "Open in another player")) }, onClick = { close(); onExternal() })
+        }
         MenuHeader(tx("Görüntü", "Picture"))
         for ((m, label) in listOf(PictureMode.FIT to tx("Sığdır", "Fit"), PictureMode.FILL to tx("Doldur (kırp)", "Fill (crop)"), PictureMode.STRETCH to tx("Uzat", "Stretch"))) {
             DropdownMenuItem(text = { Text(check(mode == m) + label) }, onClick = {

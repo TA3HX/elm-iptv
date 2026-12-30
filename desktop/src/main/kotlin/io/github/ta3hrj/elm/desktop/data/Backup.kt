@@ -2,11 +2,13 @@ package io.github.ta3hrj.elm.desktop.data
 
 import io.github.ta3hrj.elm.core.BackupLimits
 import io.github.ta3hrj.elm.core.PlaylistException
+import io.github.ta3hrj.elm.core.VodOrder
 import io.github.ta3hrj.elm.core.tx
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
@@ -14,6 +16,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -32,9 +35,9 @@ class BackupPasswordNeeded : Exception(tx("Bu yedek parolayla korunuyor.", "This
 
 /**
  * Backups in the TV app's format ("elm-iptv-backup", version 2): a backup made on the TV or phone restores
- * here and the other way round. Playlists with their logins, favorites, own lists, watch later, hidden and
+ * here and the other way round. Playlists with their logins, profiles, favorites, own lists, watch later, hidden and
  * locked categories, hidden channels, guide matches, the PIN and the settings both apps have. Restoring adds
- * what is missing and never removes anything. Only the TV's main profile is read.
+ * what is missing and never removes anything.
  */
 object Backup {
     const val FORMAT = "elm-iptv-backup"
@@ -57,16 +60,7 @@ object Backup {
                     put("liveFormat", p.liveFormat)
                     put("epgUrl", p.guideUrl.ifBlank { null })
                     put("guideShiftMinutes", p.guideShiftMinutes)
-                    putJsonArray("favorites") { data.favoritesOf(p.id).forEach { add(it) } }
-                    putJsonArray("favoriteLists") {
-                        for (l in data.listsOf(p.id)) addJsonObject {
-                            put("name", l.name)
-                            putJsonArray("channels") { l.channels.forEach { add(it) } }
-                        }
-                    }
-                    putJsonArray("watchlist") {
-                        for (w in data.watchlistOf(p.id)) addJsonObject { put("kind", w.kind); put("providerId", w.providerId) }
-                    }
+                    putPersonal(data.personal(Profile.MAIN_ID), p.id)
                     putJsonArray("groupFlags") {
                         val hidden = data.hiddenGroupsOf(p.id)
                         val locked = data.lockedGroupsOf(p.id)
@@ -76,6 +70,12 @@ object Backup {
                             put("locked", name in locked)
                             put("hidden", name in hidden)
                         }
+                        for (f in data.vodFlagsOf(p.id)) addJsonObject {
+                            put("scope", f.scope)
+                            put("name", f.name)
+                            put("locked", f.locked)
+                            put("hidden", f.hidden)
+                        }
                     }
                     putJsonArray("hiddenChannels") {
                         for (url in data.hiddenChannelsOf(p.id)) addJsonObject { put("streamUrl", url); put("name", "") }
@@ -83,6 +83,24 @@ object Backup {
                     putJsonArray("epgOverrides") {
                         for ((url, key) in data.guideLinksOf(p.id)) addJsonObject { put("streamUrl", url); put("epgKey", key) }
                     }
+                    putJsonArray("profileData") {
+                        for (profile in data.profiles) addJsonObject {
+                            put("profile", profile.id)
+                            putPersonal(data.personal(profile.id), p.id)
+                        }
+                    }
+                }
+            }
+            putJsonArray("profiles") {
+                for (p in listOf(Profile.MAIN) + data.profiles) addJsonObject {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("color", p.color)
+                    put("kids", p.kids)
+                    // One text with a line for each category; null = every category.
+                    put("allowedLive", p.allowedLive?.joinToString("\n"))
+                    put("allowedMovies", p.allowedMovies?.joinToString("\n"))
+                    put("allowedSeries", p.allowedSeries?.joinToString("\n"))
                 }
             }
             putJsonObject("settings") {
@@ -98,9 +116,68 @@ object Backup {
                 put("adult_lock", s.adultLock)
                 put("protect_settings", s.protectSettings)
                 put("subtitle_language", s.subtitleLanguage)
+                put("subtitle_size", s.subtitleSize)
+                put("subtitle_color", s.subtitleColor)
+                put("subtitle_background", s.subtitleBackground)
+                put("vod_order", s.vodOrder)
+                put("auto_refresh_hours", s.autoRefreshHours)
+                put("resume_last_channel", s.resumeLastChannel)
+                put("ask_profile_on_start", s.askProfileOnStart)
+                put("buffer_size", BUFFERS_MS.indexOfFirst { s.networkCacheMs <= it }.let { if (it < 0) BUFFERS_MS.lastIndex else it })
             }
         }
         return pretty.encodeToString(JsonObject.serializer(), root)
+    }
+
+    /** The network caches of the settings screen, in the order of the TV's small, normal and large buffer. */
+    val BUFFERS_MS = listOf(1_000, 3_000, 8_000)
+
+    private fun JsonObjectBuilder.putPersonal(me: Personal, playlist: Long) {
+        putJsonArray("favorites") { me.favoritesOf(playlist).forEach { add(it) } }
+        putJsonArray("favoriteLists") {
+            for (l in me.listsOf(playlist)) addJsonObject {
+                put("name", l.name)
+                putJsonArray("channels") { l.channels.forEach { add(it) } }
+            }
+        }
+        putJsonArray("watchlist") {
+            for (w in me.watchlistOf(playlist)) addJsonObject { put("kind", w.kind); put("providerId", w.providerId) }
+        }
+    }
+
+    private fun restorePersonal(me: Personal, playlist: Long, o: JsonObject): Personal {
+        val watch = o.objects("watchlist").mapNotNull { w -> WatchItem(w.str("kind") ?: return@mapNotNull null, w.str("providerId") ?: return@mapNotNull null) }
+        var lists = me.listsOf(playlist)
+        for (l in o.objects("favoriteLists")) {
+            val name = l.str("name")?.ifBlank { null } ?: continue
+            val urls = l.texts("channels")
+            lists = if (lists.none { it.name == name }) lists + OwnList(name, urls.distinct())
+            else lists.map { if (it.name == name) it.copy(channels = (it.channels + urls).distinct()) else it }
+        }
+        return me.copy(
+            favorites = me.favorites + (playlist to (me.favoritesOf(playlist) + o.texts("favorites")).distinct()),
+            watchlist = me.watchlist + (playlist to (me.watchlistOf(playlist) + watch).distinct()),
+            lists = me.lists + (playlist to lists),
+        )
+    }
+
+    /** Adds the profiles that are missing (by name and kind); returns the backup's ids with those used here. */
+    private fun restoreProfiles(data: AppData, root: JsonObject): Pair<AppData, Map<Long, Long>> {
+        var d = data
+        val ids = HashMap<Long, Long>()
+        for (o in root.objects("profiles")) {
+            val id = o.long("id") ?: continue
+            if (id == Profile.MAIN_ID) continue
+            val name = o.str("name").orEmpty()
+            val kids = o.bool("kids")
+            ids[id] = d.profiles.firstOrNull { it.name == name && it.kids == kids }?.id ?: run {
+                val next = maxOf(Profile.MAIN_ID, d.profiles.maxOfOrNull { it.id } ?: 0) + 1
+                fun allowed(key: String) = o.str(key)?.let { if (it.isEmpty()) emptyList() else it.split('\n') }
+                d = d.copy(profiles = d.profiles + Profile(next, name, o.int("color") ?: Profile.DEFAULT_COLOR, kids, allowed("allowedLive"), allowed("allowedMovies"), allowed("allowedSeries")))
+                next
+            }
+        }
+        return d to ids
     }
 
     /** What a restore did: the new data and how many playlists were added. */
@@ -121,10 +198,10 @@ object Backup {
         if (root == null || root.str("format") != FORMAT) {
             throw PlaylistException(tx("Bu dosya bir ELM IPTV yedeği değil.", "This file is not an ELM IPTV backup."))
         }
-        var d = data
+        val (withProfiles, profileIds) = restoreProfiles(data, root)
+        var d = withProfiles
         var added = 0
-        for (e in root.array("playlists")) {
-            val o = e.jsonObject
+        for (o in root.objects("playlists")) {
             val type = o.str("type") ?: continue
             if (type != SavedPlaylist.TYPE_M3U && type != SavedPlaylist.TYPE_XTREAM && type != SavedPlaylist.TYPE_CAMERAS) continue
             val url = o.str("url").orEmpty()
@@ -152,34 +229,26 @@ object Backup {
                 d = d.copy(playlists = d.playlists + p)
                 newId
             }
-            val favorites = o.array("favorites").mapNotNull { it.jsonPrimitive.contentOrNull }
-            val flags = o.array("groupFlags").map { it.jsonObject }.filter { (it.str("scope") ?: "live") == "live" }
-            val hidden = o.array("hiddenChannels").mapNotNull { it.jsonObject.str("streamUrl") }
-            val links = o.array("epgOverrides").mapNotNull { x -> x.jsonObject.str("streamUrl")?.let { it to x.jsonObject.str("epgKey").orEmpty() } }
-            val watch = o.array("watchlist").mapNotNull { x ->
-                val w = x.jsonObject
-                val kind = w.str("kind") ?: return@mapNotNull null
-                val pid = w.str("providerId") ?: return@mapNotNull null
-                WatchItem(kind, pid)
-            }
-            var lists = d.listsOf(id)
-            for (x in o.array("favoriteLists")) {
-                val l = x.jsonObject
-                val name = l.str("name")?.ifBlank { null } ?: continue
-                val urls = l.array("channels").mapNotNull { it.jsonPrimitive.contentOrNull }
-                val existing = lists.firstOrNull { it.name == name }
-                lists = if (existing == null) lists + OwnList(name, urls.distinct())
-                else lists.map { if (it.name == name) it.copy(channels = (it.channels + urls).distinct()) else it }
-            }
+            val (flags, vodFlags) = o.objects("groupFlags").partition { (it.str("scope") ?: "live") == "live" }
+            val hidden = o.objects("hiddenChannels").mapNotNull { it.str("streamUrl") }
+            val links = o.objects("epgOverrides").mapNotNull { x -> x.str("streamUrl")?.let { it to x.str("epgKey").orEmpty() } }
             d = d.copy(
-                favorites = d.favorites + (id to (d.favoritesOf(id) + favorites).distinct()),
                 hiddenGroups = d.hiddenGroups + (id to (d.hiddenGroupsOf(id) + flags.filter { it.bool("hidden") }.mapNotNull { it.str("name") }).distinct()),
                 lockedGroups = d.lockedGroups + (id to (d.lockedGroupsOf(id) + flags.filter { it.bool("locked") }.mapNotNull { it.str("name") }).distinct()),
                 hiddenChannels = d.hiddenChannels + (id to (d.hiddenChannelsOf(id) + hidden).distinct()),
                 guideLinks = d.guideLinks + (id to d.guideLinksOf(id) + links),
-                watchlist = d.watchlist + (id to (d.watchlistOf(id) + watch).distinct()),
-                lists = d.lists + (id to lists),
             )
+            for (f in vodFlags) {
+                val name = f.str("name") ?: continue
+                val scope = f.str("scope") ?: continue
+                val old = d.vodFlagsOf(id).firstOrNull { it.scope == scope && it.name == name }
+                d = d.withVodFlag(id, VodFlag(scope, name, locked = f.bool("locked") || old?.locked == true, hidden = f.bool("hidden") || old?.hidden == true))
+            }
+            d = d.withPersonal(Profile.MAIN_ID, restorePersonal(d.personal(Profile.MAIN_ID), id, o))
+            for (x in o.objects("profileData")) {
+                val profile = x.long("profile")?.let { profileIds[it] } ?: continue
+                d = d.withPersonal(profile, restorePersonal(d.personal(profile), id, x))
+            }
         }
         root["settings"]?.let { it as? JsonObject }?.let { st ->
             var s = d.settings
@@ -200,8 +269,18 @@ object Backup {
                 "PLAYLIST" -> s = s.copy(groupSort = DesktopSettings.SORT_LIST)
                 "NAME" -> s = s.copy(groupSort = DesktopSettings.SORT_NAME)
             }
-            st.int("idle_hours")?.let { s = s.copy(idleHours = it) }
-            st.int("audio_delay_ms")?.let { s = s.copy(audioDelayMs = it) }
+            s = s.copy(
+                idleHours = st.int("idle_hours")?.coerceIn(0, 24) ?: s.idleHours,
+                audioDelayMs = st.int("audio_delay_ms")?.coerceIn(-500, 500) ?: s.audioDelayMs,
+                subtitleSize = st.int("subtitle_size")?.coerceIn(0, 3) ?: s.subtitleSize,
+                subtitleColor = st.int("subtitle_color")?.coerceIn(0, 1) ?: s.subtitleColor,
+                subtitleBackground = st.int("subtitle_background")?.coerceIn(0, 2) ?: s.subtitleBackground,
+                vodOrder = VodOrder.entries.firstOrNull { it.name == st.str("vod_order") }?.name ?: s.vodOrder,
+                autoRefreshHours = st.int("auto_refresh_hours")?.coerceIn(0, 168) ?: s.autoRefreshHours,
+                networkCacheMs = st.int("buffer_size")?.let { BUFFERS_MS.getOrNull(it) } ?: s.networkCacheMs,
+                resumeLastChannel = st.boolOrNull("resume_last_channel") ?: s.resumeLastChannel,
+                askProfileOnStart = st.boolOrNull("ask_profile_on_start") ?: s.askProfileOnStart,
+            )
             st.boolOrNull("adult_lock")?.let { s = s.copy(adultLock = it) }
             (st["subtitle_language"] as? JsonPrimitive)?.contentOrNull?.let { s = s.copy(subtitleLanguage = it) }
             st.boolOrNull("protect_settings")?.let { s = s.copy(protectSettings = it) }
@@ -217,6 +296,9 @@ object Backup {
     private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
     private fun JsonObject.boolOrNull(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
     private fun JsonObject.bool(key: String): Boolean = boolOrNull(key) ?: false
+    private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+    private fun JsonObject.objects(key: String): List<JsonObject> = array(key).filterIsInstance<JsonObject>()
+    private fun JsonObject.texts(key: String): List<String> = array(key).mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
     private fun JsonObject.array(key: String): List<JsonElement> = (this[key] as? JsonArray).orEmpty()
 }
 

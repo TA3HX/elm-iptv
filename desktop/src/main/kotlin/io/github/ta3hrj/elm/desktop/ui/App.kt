@@ -79,7 +79,7 @@ fun App(state: AppState, window: WindowState) {
         Surface(Modifier.fillMaxSize(), color = Background) {
             val request = state.playing
             when {
-                Vlc.factory == null -> VlcMissing()
+                !Vlc.installed -> VlcMissing()
                 request != null -> PlayerScreen(state, request, window)
                 state.multiview != null -> MultiViewScreen(state)
                 else -> Shell(state)

@@ -60,6 +60,8 @@ class Catalog(
         if (!refresh) storage.readCache(contentFile(playlist), CachedContent.serializer())?.let { return it.toContent() }
         val content = download(playlist)
         storage.writeCache(contentFile(playlist), CachedContent.serializer(), CachedContent.from(content))
+        // Films and series are asked for again when their screen opens.
+        VodKind.entries.forEach { storage.deleteCaches(vodFile(playlist, it)) }
         return content
     }
 
@@ -104,6 +106,9 @@ class Catalog(
 
     suspend fun movieInfo(playlist: SavedPlaylist, item: VodItem) =
         if (playlist.isXtream) runCatching { xtream(playlist).movieInfo(item.providerId) }.getOrNull() else null
+
+    /** The account as the server reports it now. */
+    suspend fun account(playlist: SavedPlaylist): XtreamAccount = xtream(playlist).account()
 
     fun movieUrl(playlist: SavedPlaylist, item: VodItem): String =
         if (playlist.isXtream) xtream(playlist).movieUrl(item.providerId, item.containerExtension) else item.providerId

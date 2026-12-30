@@ -37,13 +37,14 @@ data class Personal(
     val lists: Map<Long, List<OwnList>> = emptyMap(),
     val watchlist: Map<Long, List<WatchItem>> = emptyMap(),
     val resume: Map<String, Long> = emptyMap(),
+    val watching: Map<Long, List<WatchItem>> = emptyMap(),
 ) {
     fun favoritesOf(playlistId: Long): List<String> = favorites[playlistId].orEmpty()
     fun recentOf(playlistId: Long): List<String> = recent[playlistId].orEmpty()
     fun listsOf(playlistId: Long): List<OwnList> = lists[playlistId].orEmpty()
     fun watchlistOf(playlistId: Long): List<WatchItem> = watchlist[playlistId].orEmpty()
 
-    fun withoutPlaylist(id: Long) = copy(favorites = favorites - id, recent = recent - id, lists = lists - id, watchlist = watchlist - id)
+    fun withoutPlaylist(id: Long) = copy(favorites = favorites - id, recent = recent - id, lists = lists - id, watchlist = watchlist - id, watching = watching - id)
 }
 
 /**

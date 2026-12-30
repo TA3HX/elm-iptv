@@ -76,6 +76,22 @@ fun RecordingsScreen(state: AppState) {
             if (r.state == Recording.DONE || (r.bytes > 0 && java.io.File(r.file).isFile)) Button(onClick = { state.playRecording(r) }) { Text(tx("İzle", "Play")) }
             TextButton(onClick = { deleting = r }) { Text(tx("Sil", "Delete")) }
         }
+        if (state.data.recordRules.isNotEmpty()) {
+            Section(tx("Dizi kayıtları", "Series recordings"))
+            Text(
+                tx("Rehber her yüklendiğinde yeni bölümler kendiliğinden planlanır.", "New episodes are planned by themselves whenever the guide loads."),
+                color = Muted, style = MaterialTheme.typography.bodySmall,
+            )
+            for (rule in state.data.recordRules) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(rule.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(rule.channelName, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { state.removeRule(rule) }) { Text(tx("Kaldır", "Remove")) }
+                }
+            }
+        }
         Section(tx("Hatırlatmalar", "Reminders"))
         val reminders = state.data.reminders
         if (reminders.isEmpty()) Text(tx("Rehberde gelecek bir programa tıklayıp Hatırlat'a basın.", "Click a coming programme in the guide and press Remind."), color = Muted)

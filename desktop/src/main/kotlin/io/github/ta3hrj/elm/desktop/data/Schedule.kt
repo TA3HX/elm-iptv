@@ -1,5 +1,7 @@
 package io.github.ta3hrj.elm.desktop.data
 
+import io.github.ta3hrj.elm.core.EpgProgramme
+import io.github.ta3hrj.elm.core.SeriesTitle
 import io.github.ta3hrj.elm.core.tx
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -42,6 +44,12 @@ data class Recording(
         const val FAILED = "failed"
         const val CANCELLED = "cancelled"
     }
+}
+
+/** "Record every episode of [title] on this channel." */
+@Serializable
+data class RecordRule(val playlistId: Long, val streamUrl: String, val channelName: String, val title: String) {
+    fun covers(streamUrl: String, title: String) = this.streamUrl == streamUrl && SeriesTitle.sameSeries(this.title, title)
 }
 
 /** When reminders fire and recordings start, as on the TV. */
@@ -88,6 +96,16 @@ object SchedulePlan {
     /** Another planned or running recording of the same channel at the same time. */
     fun overlaps(list: List<Recording>, streamUrl: String, start: Long, stop: Long): Boolean =
         list.any { it.active && it.streamUrl == streamUrl && it.start < stop && start < it.stop }
+
+    /**
+     * The coming [programmes] of [rule] that are not planned yet. One that overlaps any recording of the channel, a
+     * cancelled one too, is left out.
+     */
+    fun newEpisodes(rule: RecordRule, programmes: List<EpgProgramme>, recordings: List<Recording>, now: Long): List<EpgProgramme> =
+        programmes.filter { p ->
+            p.start > now && rule.covers(rule.streamUrl, p.title) &&
+                recordings.none { it.streamUrl == rule.streamUrl && it.start < p.stop && p.start < it.stop }
+        }
 
     /** The recording's end, at most [MAX_MINUTES] after its start. */
     fun cappedStop(start: Long, stop: Long): Long = stop.coerceAtMost(start + MAX_MINUTES * 60_000L).coerceAtLeast(start + 60_000L)

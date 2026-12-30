@@ -190,6 +190,10 @@ fun ProgrammeActions(state: AppState, channel: Channel, p: EpgProgramme, now: Lo
     }
     val recording = state.recordingOf(channel, p)
     if (recording == null && !state.canRecord(channel)) return
+    val series = state.recordsSeries(channel, p)
+    TextButton(onClick = { state.toggleSeriesRecording(channel, p) }) {
+        Text(if (series) tx("Dizi kaydını kaldır", "Stop recording the series") else tx("●● Bütün bölümleri kaydet", "●● Record every episode"))
+    }
     TextButton(onClick = { if (recording != null) state.stopRecording(recording) else state.recordProgramme(channel, p) }) {
         Text(
             when {

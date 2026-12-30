@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
+import uk.co.caprica.vlcj.player.base.MarqueePosition
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
 import uk.co.caprica.vlcj.player.component.InputEvents
@@ -29,16 +30,34 @@ data class PlayerStatus(
 
 /** VLC on this computer, found once. */
 object Vlc {
-    /** Null when no VLC (libvlc 3) is installed. */
-    val factory: MediaPlayerFactory? by lazy {
+    /** Whether VLC (libvlc 3) is installed. */
+    val installed: Boolean by lazy {
         // VLC speaks UTF-8 (track names); Windows' own code page would garble it.
         if (System.getProperty("jna.encoding") == null) System.setProperty("jna.encoding", "UTF-8")
-        runCatching {
-            if (!NativeDiscovery().discover()) null else MediaPlayerFactory("--no-video-title-show", "--quiet")
-        }.getOrNull()
+        runCatching { NativeDiscovery().discover() }.getOrDefault(false)
     }
 
-    val version: String? get() = runCatching { factory?.application()?.version() }.getOrNull()
+    /** VLC takes the look of subtitles only when it starts: a new look makes a new [factory] at the next stream. */
+    var subtitleLook: List<String> = emptyList()
+
+    private var made: MediaPlayerFactory? = null
+    private var madeWith: List<String>? = null
+
+    /** Null when no VLC is installed. */
+    val factory: MediaPlayerFactory?
+        get() {
+            if (!installed) return null
+            if (madeWith != subtitleLook) {
+                // An older VLC may not know an option: then without them.
+                made = make(subtitleLook) ?: made ?: make(emptyList())
+                madeWith = subtitleLook
+            }
+            return made
+        }
+
+    private fun make(look: List<String>) = runCatching { MediaPlayerFactory(listOf("--no-video-title-show", "--quiet") + look) }.getOrNull()
+
+    val version: String? by lazy { runCatching { factory?.application()?.version() }.getOrNull() }
 }
 
 /**
@@ -54,6 +73,8 @@ class VideoPlayer(
     private val onInput: () -> Unit = {},
     /** A click on the video. */
     private val onClick: () -> Unit = {},
+    /** A number key. */
+    private val onDigit: (Int) -> Unit = {},
 ) {
     /** Applied to every stream when it starts playing (VLC resets them per stream). */
     var audioDelayMs: Int = 0
@@ -108,7 +129,7 @@ class VideoPlayer(
 
         override fun keyPressed(e: KeyEvent) {
             onInput()
-            PlayerKeys.action(e.keyCode, e.modifiersEx)?.let(onAction)
+            PlayerKeys.digit(e.keyCode)?.let(onDigit) ?: PlayerKeys.action(e.keyCode, e.modifiersEx)?.let(onAction)
         }
     }.also { c ->
         // Fill and stretch follow the window's shape.
@@ -126,6 +147,20 @@ class VideoPlayer(
                 PictureMode.FIT -> { video.setCropGeometry(null); video.setAspectRatio(null) }
                 PictureMode.FILL -> { video.setAspectRatio(null); if (w > 0 && h > 0) video.setCropGeometry("$w:$h") }
                 PictureMode.STRETCH -> { video.setCropGeometry(null); if (w > 0 && h > 0) video.setAspectRatio("$w:$h") }
+            }
+        }
+    }
+
+    /** Writes [text] on the picture for a few seconds; the only place left for it in full screen. */
+    fun show(text: String) {
+        runCatching {
+            player.marquee().run {
+                setText(text)
+                setPosition(MarqueePosition.TOP_LEFT)
+                setLocation(32, 24)
+                setSize((component.height / 22).coerceIn(18, 60))
+                setTimeout(3_000)
+                enable(true)
             }
         }
     }

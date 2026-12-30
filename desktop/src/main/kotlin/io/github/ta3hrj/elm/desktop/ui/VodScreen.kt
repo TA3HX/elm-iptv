@@ -1,5 +1,15 @@
 package io.github.ta3hrj.elm.desktop.ui
 
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
+import io.github.ta3hrj.elm.core.VodOrder
+import io.github.ta3hrj.elm.core.label
+import io.github.ta3hrj.elm.core.sortedVod
+import io.github.ta3hrj.elm.desktop.Screen
+import io.github.ta3hrj.elm.desktop.data.Pin
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +63,7 @@ import io.github.ta3hrj.elm.desktop.player.formatTime
 
 private const val ALL = "#all"
 private const val LATER = "#later"
+private const val CONTINUE = "#continue"
 
 @Composable
 fun VodScreen(state: AppState, kind: VodKind) {
@@ -71,27 +82,68 @@ fun VodScreen(state: AppState, kind: VodKind) {
         return
     }
     val categories = state.vodCategories(items)
+    val allowed = state.allowedVod(items)
+    val begun = state.continueWatching(allowed)
+    val order = VodOrder.entries.firstOrNull { it.name == state.settings.vodOrder } ?: VodOrder.PLAYLIST
     Row(Modifier.fillMaxSize()) {
         SidePanel(Modifier.width(240.dp)) {
             LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-                item { GroupRow(tx("★ Sonra izle", "★ Watch later"), state.watchLater(items).size, category == LATER) { category = LATER } }
-                item { GroupRow(tx("Tümü", "All"), items.size, category == ALL) { category = ALL } }
-                items(categories) { c -> GroupRow(c, null, category == c) { category = c } }
+                item { GroupRow(tx("★ Sonra izle", "★ Watch later"), state.watchLater(allowed).size, category == LATER) { category = LATER } }
+                if (begun.isNotEmpty()) item { GroupRow(tx("▶ İzlemeye devam et", "▶ Continue watching"), begun.size, category == CONTINUE) { category = CONTINUE } }
+                item { GroupRow(tx("Tümü", "All"), allowed.size, category == ALL) { category = ALL } }
+                items(categories) { c ->
+                    val flag = state.vodFlag(kind, c)
+                    val locked = state.isVodLocked(kind, c)
+                    ContextMenuArea(items = {
+                        listOfNotNull(
+                            ContextMenuItem(tx("Kategoriyi gizle", "Hide the category")) { state.askPin { state.setVodFlag(flag.copy(hidden = true)); if (category == c) category = ALL } },
+                            when {
+                                state.profile.kids -> null
+                                flag.locked -> ContextMenuItem(tx("Kategori kilidini kaldır", "Unlock the category")) { state.askPin { state.setVodFlag(flag.copy(locked = false)) } }
+                                Pin.isSet(state.settings) -> ContextMenuItem(tx("Kategoriyi kilitle", "Lock the category")) { state.setVodFlag(flag.copy(locked = true)) }
+                                else -> ContextMenuItem(tx("Kategoriyi kilitle (önce Ayarlar'da PIN)", "Lock the category (set a PIN in Settings first)")) { state.navigate(Screen.Settings) }
+                            },
+                        )
+                    }) {
+                        GroupRow((if (locked) "🔒 " else "") + c, null, category == c) { if (locked) state.askPin { category = c } else category = c }
+                    }
+                }
             }
         }
         Column(Modifier.weight(1f).fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                placeholder = { Text(if (kind == VodKind.MOVIE) tx("Film ara…", "Search films…") else tx("Dizi ara…", "Search series…")) },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text(if (kind == VodKind.MOVIE) tx("Film ara…", "Search films…") else tx("Dizi ara…", "Search series…")) },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    var choosing by remember { mutableStateOf(false) }
+                    OutlinedButton(onClick = { choosing = true }) { Text(tx("Sıra: ", "Order: ") + order.label()) }
+                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                        for (o in VodOrder.entries) {
+                            DropdownMenuItem(text = { Text((if (o == order) "✓ " else "   ") + o.label()) }, onClick = {
+                                choosing = false
+                                state.updateSettings { it.copy(vodOrder = o.name) }
+                            })
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
-            val allowed = categories.toSet()
-            val inCategory = if (category == LATER) state.watchLater(items) else items.filter { (category == ALL && it.category in allowed) || it.category == category }
-            val shown = AppState.filter(inCategory, query) { it.name }
+            // Sorting tens of thousands of films is not for every redraw.
+            val shown = remember(allowed, category, query, order, state.data) {
+                val inCategory = when (category) {
+                    LATER -> state.watchLater(allowed)
+                    CONTINUE -> begun
+                    else -> allowed.filter { category == ALL || it.category == category }.sortedVod(order)
+                }
+                AppState.filter(inCategory, query) { it.name }
+            }
             if (shown.isEmpty()) {
                 EmptyNote(
                     if (category == LATER && query.isBlank()) tx("Sonra izlenecek bir şey yok. Bir filmin veya dizinin sayfasından ekleyin.", "Nothing to watch later. Add from a film's or series' page.")
@@ -150,6 +202,9 @@ fun VodDetail(state: AppState, item: VodItem, onBack: () -> Unit) {
             OutlinedButton(onClick = { state.toggleWatchLater(item) }) {
                 Text(if (later) tx("★ Sonra izle listesinde", "★ On watch later") else tx("☆ Sonra izle", "☆ Watch later"))
             }
+            if (state.continueWatching(listOf(item)).isNotEmpty()) {
+                TextButton(onClick = { state.stopWatching(item) }) { Text(tx("Devam listesinden çıkar", "Remove from Continue")) }
+            }
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxSize()) {
@@ -177,7 +232,7 @@ fun VodDetail(state: AppState, item: VodItem, onBack: () -> Unit) {
                             Text(if (resume != null) tx("Devam et (${formatTime(resume)})", "Continue (${formatTime(resume)})") else tx("İzle", "Play"))
                         }
                         if (resume != null && url != null) {
-                            OutlinedButton(onClick = { state.saveResume(url, 0, 0); state.playMovie(item) }) { Text(tx("Baştan izle", "Play from the start")) }
+                            OutlinedButton(onClick = { state.playMovie(item, fromStart = true) }) { Text(tx("Baştan izle", "Play from the start")) }
                         }
                     }
                 } else {
@@ -194,12 +249,13 @@ fun VodDetail(state: AppState, item: VodItem, onBack: () -> Unit) {
                         }
                         Spacer(Modifier.height(8.dp))
                         val episodes = info.seasons[season].orEmpty()
+                        val all = remember(info) { info.seasons.values.flatten() }
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             for (ep in episodes) {
                                 val url = state.playlist?.let { state.catalog.episodeUrl(it, ep) }
                                 val resume = url?.let { state.resumeOf(it) }
                                 Row(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { state.playEpisode(item, ep) }.padding(8.dp),
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { state.playEpisode(item, ep, all.dropWhile { it !== ep }.drop(1)) }.padding(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text("${ep.number}", color = Muted, modifier = Modifier.width(36.dp))

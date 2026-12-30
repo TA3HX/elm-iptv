@@ -1,12 +1,13 @@
 package io.github.ta3hrj.elm.desktop.player
 
+import io.github.ta3hrj.elm.core.StreamUrls
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 
 /** What a key does in the player. The same keys work on the video and on the rest of the window. */
 enum class PlayerAction {
     TOGGLE_PAUSE, TOGGLE_FULLSCREEN, EXIT, NEXT_CHANNEL, PREVIOUS_CHANNEL, SEEK_BACK, SEEK_FORWARD,
-    VOLUME_UP, VOLUME_DOWN, MUTE, CHANNEL_LIST, LAST_CHANNEL,
+    VOLUME_UP, VOLUME_DOWN, MUTE, CHANNEL_LIST, LAST_CHANNEL, NEXT_EPISODE,
 }
 
 object PlayerKeys {
@@ -31,9 +32,64 @@ object PlayerKeys {
             KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> PlayerAction.VOLUME_DOWN
             KeyEvent.VK_M -> PlayerAction.MUTE
             KeyEvent.VK_L, KeyEvent.VK_C -> PlayerAction.CHANNEL_LIST
+            KeyEvent.VK_N -> PlayerAction.NEXT_EPISODE
             KeyEvent.VK_BACK_SPACE -> PlayerAction.LAST_CHANNEL
             else -> null
         }
+    }
+
+    /** The digit of a number key (also on the number pad), for typing a channel number. */
+    fun digit(keyCode: Int): Int? = when (keyCode) {
+        in KeyEvent.VK_0..KeyEvent.VK_9 -> keyCode - KeyEvent.VK_0
+        in KeyEvent.VK_NUMPAD0..KeyEvent.VK_NUMPAD9 -> keyCode - KeyEvent.VK_NUMPAD0
+        else -> null
+    }
+}
+
+/** The look of subtitles as VLC's start options: size, colour and the box behind the lines, as on the TV. */
+object SubtitleLook {
+    private val SCALES = listOf(80, 100, 130, 160)
+
+    fun options(size: Int, color: Int, background: Int): List<String> = buildList {
+        val scale = SCALES[size.coerceIn(SCALES.indices)]
+        if (scale != 100) add("--sub-text-scale=$scale")
+        if (color == 1) add("--freetype-color=${0xFFE14D}")
+        if (background > 0) add("--freetype-background-opacity=${if (background == 1) 128 else 255}")
+    }
+}
+
+/** Starting another player on this computer with a stream. */
+object ExternalPlayer {
+    /**
+     * The command that opens [url] in the program at [player], or null when the address or the program is not one to
+     * hand over: only web and camera streams and files, never something the program could read as an option.
+     */
+    fun command(player: String, url: String, userAgent: String, windows: Boolean): List<String>? {
+        val name = player.substringAfterLast('/').substringAfterLast('\\').lowercase()
+        // A script would read the address as commands.
+        if (player.isBlank() || (windows && !name.endsWith(".exe"))) return null
+        val stream = StreamUrls.isHttp(url) || StreamUrls.isRtsp(url)
+        val address = when {
+            stream -> url.replace("\"", "%22").replace(" ", "%20")
+            java.io.File(url).isAbsolute && '"' !in url -> url
+            else -> return null
+        }
+        if (address.any { it.isISOControl() }) return null
+        val agent = userAgent.filter { !it.isISOControl() && it != '"' }
+        val options = when {
+            !stream || agent.isBlank() -> emptyList()
+            name.startsWith("vlc") -> listOf("--http-user-agent=$agent")
+            name.startsWith("mpv") -> listOf("--user-agent=$agent")
+            else -> emptyList()
+        }
+        return listOf(player) + options + address
+    }
+
+    /** The VLC program on this computer, when it is in its usual place. */
+    fun vlc(windows: Boolean, env: (String) -> String? = System::getenv): String? {
+        val places = if (windows) listOfNotNull(env("ProgramFiles"), env("ProgramFiles(x86)")).map { "$it\\VideoLAN\\VLC\\vlc.exe" }
+        else env("PATH").orEmpty().split(':').filter { it.isNotEmpty() }.map { "$it/vlc" }
+        return places.firstOrNull { java.io.File(it).isFile }
     }
 }
 
